@@ -551,7 +551,7 @@ document.addEventListener('pointermove', (ev) => {
     slide.on = pulled = true;
   }
   slide.dx = dx;
-  if (ui.tab === 'settings' && !slide.from) return; // there, the swipe goes back to the cards
+  if (ui.tab !== 'manage' && !slide.from) return; // there, the swipe goes back to the cards
   const shown = Math.max(0, Math.min(1, slide.from + dx / slide.width));
   menu.style.transition = scrim.style.transition = 'none';
   menu.style.transform = `translate3d(${((shown - 1) * 102).toFixed(2)}%,0,0)`;
@@ -565,7 +565,7 @@ function endSlide(ev) {
   slide = null;
   const fast = Math.abs(dx) > 24 && Math.abs(dx) / Math.max(1, ev.timeStamp - at) > 0.3;
   const moved = ev.type === 'pointerup' && (fast || Math.abs(dx) > width * 0.35);
-  if (ui.tab === 'settings' && !from) { if (moved && dx > 0) go({ tab: 'manage' }); return; }
+  if (ui.tab !== 'manage' && !from) { if (moved && dx > 0) go({ tab: 'manage' }); return; }
   setMenu(moved ? dx > 0 : from === 1);
 }
 document.addEventListener('pointerup', endSlide);
@@ -637,6 +637,27 @@ const sampleSettings = () => `<h2>Sample cards (temporary)</h2><p>Made-up cards 
     <button type="button" class="btn" data-act="sample-add">Bring back sample cards</button></p>`;
 const sampleIds = () => ({ cards: data.cards.filter((c) => isSample(c.id)).map((c) => c.id), entries: data.entries.filter((e) => isSample(e.cardId)).map((e) => e.id) });
 
+// Every payment on every card, newest first, by month.
+function transactionsView() {
+  const months = new Map();
+  for (const e of payments().sort(newest)) {
+    const key = e.date.slice(0, 7);
+    if (!months.has(key)) months.set(key, []);
+    months.get(key).push(e);
+  }
+  const row = (e) => {
+    const c = cardOf(e.cardId);
+    const src = pictureOf(c);
+    return `<button type="button" class="entry" data-act="edit-entry" data-id="${e.id}">
+      ${src ? `<img class="mini" src="${src}" alt="" loading="lazy">` : `<i class="mini ${c.color}"></i>`}
+      <span><b>${esc(c.name)}</b><small>${shortDate(e.date)}${c.last4 ? ` · ${digits(c)}` : ''}</small>${e.note ? `<small>${esc(e.note)}</small>` : ''}</span><b class="amt">${paidText(e)}</b></button>`;
+  };
+  const groups = [...months].map(([key, list]) => `<h2 class="row"><span>${localDate(`${key}-01`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</span>
+    <span class="amt" aria-label="Total paid">${money(list.reduce((sum, e) => sum + (e.amount || 0), 0))}</span></h2>${list.map(row).join('')}`);
+  return `<section class="body months"><button type="button" class="link" data-act="tab" data-id="manage">‹ Cards</button><h1>Transactions</h1>
+    ${groups.join('') || '<p class="quiet">No payments yet. When you mark a bill as paid, it shows here.</p>'}</section>`;
+}
+
 function settingsView() {
   const last = data.meta.lastBackup;
   return `<h1 class="sr">Settings</h1><section class="body"><button type="button" class="link" data-act="tab" data-id="manage">‹ Cards</button>${installNote()}
@@ -651,7 +672,7 @@ function settingsView() {
 
 function render() {
   if (!cardOf(ui.active)) { ui.active = null; ui.open = false; }
-  view.innerHTML = { manage: manageView, settings: settingsView }[ui.tab]();
+  view.innerHTML = { manage: manageView, transactions: transactionsView, settings: settingsView }[ui.tab]();
   $('#menu [data-id=settings]').classList.toggle('dot', backupDue());
   setupWallet();
 }

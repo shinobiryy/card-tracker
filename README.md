@@ -32,7 +32,8 @@ Back up before you remove the app from the Home Screen, since removing it can de
 
 - Swipe up or down through the cards. Tap one to open it.
 - To go back, pull down anywhere on the screen or double tap the card.
-- Swipe from left to right for **Add card** and **Settings**. In Settings, the same swipe goes back.
+- Swipe from left to right for **Add card**, **Transactions** and **Settings**. In the last two, the same swipe goes back.
+- **Transactions** lists the payments of all cards by month. Tap one to edit or delete it.
 - Tap the open card once for **Edit card** and **Set reminder**.
 - Tap **Payments** at the bottom to bring up past payments.
 - **Settings > Name on cards** changes the name printed on every card. The starting name is in `config.js`, which is public. A changed name is saved only on the phone and in backup files.

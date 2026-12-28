@@ -119,6 +119,11 @@ button { cursor: pointer; touch-action: manipulation; }
 }
 .entry b { font-weight: 600; overflow-wrap: anywhere; }
 .entry small { display: block; color: var(--quiet); font-size: 14px; }
+.months h2 { align-items: baseline; margin: 26px 0 2px; font-size: 17px; }
+.months h2 .amt { font-size: 15px; font-weight: 600; color: var(--quiet); }
+.months .entry { gap: 14px; padding: 10px 0; }
+.months .entry > span { flex: 1; min-width: 0; }
+.mini { flex: none; width: 52px; height: 33px; border-radius: 5px; object-fit: cover; }
 .amt { flex: none; font-variant-numeric: tabular-nums; }
 .sum { background: var(--field); border-radius: 20px; padding: 14px 18px 16px; }
 .sum .row { align-items: center; min-height: 28px; }
