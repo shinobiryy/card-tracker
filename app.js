@@ -109,16 +109,15 @@ function panelHtml(c) {
   return `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${main}${back}`;
 }
 
-// Past payments wait at the bottom, two rows tall, until tapped.
+// Past payments stay hidden behind a bar at the bottom until it is tapped.
 function drawerHtml(c) {
   const past = payments().filter((e) => e.cardId === c.id).sort(newest);
   if (!past.length) return '';
-  return `<button type="button" class="handle" data-act="drawer" aria-expanded="false"><b>Payments</b>${past.length > 2 ? `<span>${past.length}<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></span>` : ''}</button>
+  return `<button type="button" class="handle" data-act="drawer" aria-expanded="false"><b>Payments</b><span>${past.length}<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></span></button>
     <div class="list">${past.map(paymentRow).join('')}</div>`;
 }
 function setDrawer(up) {
   const d = $('#drawer');
-  if (up && d.querySelectorAll('.entry').length < 3) return; // all of it already shows
   d.classList.toggle('up', up);
   $('.list', d).scrollTop = 0;
   $('.handle', d).setAttribute('aria-expanded', up);
@@ -255,8 +254,7 @@ function showOpen() {
   panel.style.top = `${OPEN_TOP + stack.h + 14}px`;
   drawer.innerHTML = drawerHtml(c);
   drawer.classList.remove('up');
-  const rows = drawer.querySelectorAll('.entry');
-  const peek = rows.length ? $('.handle', drawer).offsetHeight + [...rows].slice(0, 2).reduce((sum, el) => sum + el.offsetHeight, 0) : 0;
+  const peek = $('.handle', drawer)?.offsetHeight || 0;
   document.body.style.setProperty('--peek', `${peek}px`);
 }
 
@@ -865,12 +863,7 @@ const actions = {
   close: () => sheet.close(),
   bank: (name) => { $('#name').value = name; $('#banks').innerHTML = ''; },
   'new-card': () => cardSheet(),
-  'edit-entry': (id, el) => {
-    const drawer = el.closest('#drawer');
-    // While tucked away, a tap on a payment brings the list up first.
-    if (drawer && !drawer.classList.contains('up') && drawer.querySelectorAll('.entry').length > 2) { setDrawer(true); return; }
-    paymentSheet(data.entries.find((e) => e.id === id));
-  },
+  'edit-entry': (id) => paymentSheet(data.entries.find((e) => e.id === id)),
   'sample-remove': () => save({ del: sampleIds() }, 'Sample cards removed'), // sample
   'sample-add': () => save({ del: sampleIds(), put: sampleData(today()) }, 'Sample cards are in Manage'), // sample
   export: exportBackup,

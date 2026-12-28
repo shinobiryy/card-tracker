@@ -34,7 +34,7 @@ Back up before you remove the app from the Home Screen, since removing it can de
 - To go back, pull down anywhere on the screen or double tap the card.
 - Swipe from left to right for **Add card** and **Settings**. In Settings, the same swipe goes back.
 - Tap the open card once for **Edit card** and **Set reminder**.
-- Past payments sit at the bottom. Tap them to bring up the full list.
+- Tap **Payments** at the bottom to bring up past payments.
 - **Settings > Name on cards** changes the name printed on every card. The starting name is in `config.js`, which is public. A changed name is saved only on the phone and in backup files.
 - **Add** creates a card. Tap a payment to edit or delete it.
 - Sample cards are temporary. Remove them or bring them back in **Settings**. They are left out of backups.

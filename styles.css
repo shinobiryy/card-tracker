@@ -80,12 +80,12 @@ button { cursor: pointer; touch-action: manipulation; }
 #drawer:not(.up) { touch-action: none; }
 #drawer.up { transform: none; }
 #drawer[inert] { transform: translate3d(0, 100%, 0); }
-#drawer .handle { flex: none; display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 46px; padding: 6px 18px 0; border: 0; background: none; color: var(--quiet); font-size: 15px; }
+#drawer .handle { flex: none; display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 52px; padding: 0 18px; border: 0; background: none; color: var(--quiet); font-size: 15px; }
 .handle span { display: flex; align-items: center; gap: 4px; }
 .handle svg { transition: transform .3s; }
 .up .handle svg { transform: rotate(180deg); }
-#drawer .list { overflow: hidden; padding: 0 18px calc(8px + env(safe-area-inset-bottom, 0px)); }
-#drawer.up .list { overflow-y: auto; overscroll-behavior: contain; }
+#drawer .list { visibility: hidden; transition: visibility .4s; overflow: hidden; padding: 0 18px calc(8px + env(safe-area-inset-bottom, 0px)); }
+#drawer.up .list { visibility: visible; transition-duration: 0s; overflow-y: auto; overscroll-behavior: contain; }
 #drawer .entry:last-child { border-bottom: 0; }
 .plum { background: linear-gradient(135deg, #7a2a64, #561a46); }
 .coral { background: linear-gradient(135deg, #c8401f, #a22c10); }
