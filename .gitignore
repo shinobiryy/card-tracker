@@ -1,3 +1,6 @@
 # Never publish personal backups
 card-tracker-*.json
 *.ics
+
+# Local Cloudflare tool files
+.wrangler/

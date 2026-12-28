@@ -10,6 +10,9 @@
 }
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
+/* Everything still scrolls. Only the bars are hidden. */
+* { scrollbar-width: none; }
+::-webkit-scrollbar { display: none; }
 body {
   margin: 0; background: var(--bg); color: var(--ink); overflow-x: clip;
   font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
@@ -65,28 +68,26 @@ button { cursor: pointer; touch-action: manipulation; }
 .pill.paid { background: #e2f3e9; color: #17583a; }
 .plastic .chip { width: 42px; height: 31px; border-radius: 7px; background: linear-gradient(90deg, transparent 32%, rgb(0 0 0 / .3) 32% 34%, transparent 34% 66%, rgb(0 0 0 / .3) 66% 68%, transparent 68%), linear-gradient(transparent 48%, rgb(0 0 0 / .3) 48% 52%, transparent 52%), linear-gradient(135deg, #f3dfae, #bf9a4f); }
 #panel {
-  position: absolute; bottom: calc(var(--peek, 0px) + env(safe-area-inset-bottom, 0px)); left: 0; right: 0; margin: auto; width: calc(100% - 36px); max-width: 390px; overflow: hidden auto; overscroll-behavior: contain;
-  padding-bottom: 12px; will-change: transform, opacity; transition: opacity .26s .1s, transform .4s .06s cubic-bezier(.22, 1, .36, 1);
+  --at: 0; position: absolute; bottom: 0; left: 0; right: 0; margin: auto; max-width: 426px; display: flex; flex-direction: column;
+  will-change: transform, opacity; transition: opacity .26s .1s, transform .4s .06s cubic-bezier(.22, 1, .36, 1);
 }
+/* Up and down scrolls a page. Sideways is left to app.js. */
+#panel, #panel * { touch-action: pan-y; }
+.switch { flex: none; position: relative; display: flex; margin: 0 18px 12px; padding: 3px; border-radius: 25px; background: var(--field); }
+.switch button { flex: 1; position: relative; min-height: 44px; padding: 0; border: 0; border-radius: 22px; background: none; color: var(--quiet); font-size: 15px; font-weight: 600; }
+.switch button[aria-pressed=true] { color: var(--ink); }
+.thumb { position: absolute; inset: 3px auto 3px 3px; width: calc(50% - 3px); border-radius: 22px; background: light-dark(#ffffff, #4a3040); box-shadow: 0 1px 4px rgb(20 5 15 / .2); transform: translate3d(calc(var(--at) * 100%), 0, 0); }
+.pages { flex: 1; min-height: 0; overflow: clip; }
+.track { display: flex; width: 200%; height: 100%; transform: translate3d(calc(var(--at) * -50%), 0, 0); will-change: transform; }
+.thumb, .track { transition: transform .36s cubic-bezier(.22, 1, .36, 1); }
+.sliding .thumb, .sliding .track { transition: none; }
+.page { width: 50%; height: 100%; overflow: hidden auto; overscroll-behavior: contain; padding: 0 18px calc(16px + env(safe-area-inset-bottom, 0px)); }
+.page .entry:last-child { border-bottom: 0; }
 #panel[inert] { opacity: 0; transform: translate3d(0, 50px, 0); pointer-events: none; transition-delay: 0s; transition-duration: .18s; }
 #tools { position: absolute; left: 0; right: 0; z-index: 3; margin: auto; width: calc(100% - 36px); max-width: 390px; border-radius: 18px; background: rgb(0 0 0 / .5); display: flex; align-items: center; justify-content: center; gap: 12px; pointer-events: none; transition: opacity .18s; }
 #tools[inert] { opacity: 0; }
 #tools .btn { min-height: 48px; background: #fff; border-color: #fff; color: #21101b; pointer-events: auto; }
 #tools[inert] .btn { pointer-events: none; }
-#drawer {
-  position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; margin: auto; max-width: 426px; max-height: 72%; display: flex; flex-direction: column; overflow: hidden; border-radius: 20px 20px 0 0; background: var(--field);
-  transform: translate3d(0, calc(100% - var(--peek, 0px) - env(safe-area-inset-bottom, 0px)), 0); will-change: transform; transition: transform .4s cubic-bezier(.22, 1, .36, 1), opacity .2s;
-}
-#drawer:not(.up) { touch-action: none; }
-#drawer.up { transform: none; }
-#drawer[inert] { transform: translate3d(0, 100%, 0); }
-#drawer .handle { flex: none; display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 52px; padding: 0 18px; border: 0; background: none; color: var(--quiet); font-size: 15px; }
-.handle span { display: flex; align-items: center; gap: 4px; }
-.handle svg { transition: transform .3s; }
-.up .handle svg { transform: rotate(180deg); }
-#drawer .list { visibility: hidden; transition: visibility .4s; overflow: hidden; padding: 0 18px calc(8px + env(safe-area-inset-bottom, 0px)); }
-#drawer.up .list { visibility: visible; transition-duration: 0s; overflow-y: auto; overscroll-behavior: contain; }
-#drawer .entry:last-child { border-bottom: 0; }
 .plum { background: linear-gradient(135deg, #7a2a64, #561a46); }
 .coral { background: linear-gradient(135deg, #c8401f, #a22c10); }
 .cobalt { background: linear-gradient(135deg, #2b55c9, #1c3b98); }
@@ -211,8 +212,7 @@ input.amount.small { height: 46px; font-size: 18px; }
   position: fixed; z-index: 4; left: 50%; bottom: calc(48px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px);
   display: flex; align-items: center; gap: 14px; padding: 8px 18px; min-height: 48px; border-radius: 24px; background: var(--ink); color: var(--bg); visibility: hidden; pointer-events: none;
 }
-.focus #toast { bottom: calc(var(--peek, 0px) + 12px + env(safe-area-inset-bottom, 0px)); }
 #toast.show { visibility: visible; }
 #toast button { pointer-events: auto; min-height: 44px; border: 0; background: none; color: inherit; font-weight: 700; text-decoration: underline; }
 
-@media (prefers-reduced-motion: reduce) { .glide .plastic, #panel, #drawer, #menu, #scrim { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .glide .plastic, #panel, .thumb, .track, #menu, #scrim { transition: none; } }

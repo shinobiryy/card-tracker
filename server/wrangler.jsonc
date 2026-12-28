@@ -1,0 +1,15 @@
+{
+  "name": "card-tracker-push",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  // Every 5 minutes, which stays inside the free plan's daily limit for listing devices.
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "kv_namespaces": [{ "binding": "DEVICES", "id": "95aed3143dc4473d981e135fcdc20064" }],
+  "vars": {
+    "APP_ORIGIN": "https://shinobiryy.github.io",
+    "CONTACT": "https://shinobiryy.github.io/card-tracker/",
+    "VAPID_PUBLIC": "BHACzPEltooaUNfU4cKP41VLIUbX6rGSZUROB22RJFMgji5LUkwxNktTcv924rVWN0iF8wALjupfPQTQpfV-UUU"
+  }
+  // VAPID_PRIVATE is a secret, made together with VAPID_PUBLIC. Never write it in a file.
+}

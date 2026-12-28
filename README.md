@@ -35,7 +35,7 @@ Back up before you remove the app from the Home Screen, since removing it can de
 - Swipe from left to right for **Add card**, **Transactions** and **Settings**. In the last two, the same swipe goes back.
 - **Transactions** lists the payments of all cards by month. Tap one to edit or delete it.
 - Tap the open card once for **Edit card** and **Set reminder**.
-- Tap **Payments** at the bottom to bring up past payments.
+- Below the open card, swipe left or right, or tap, to switch between **Details** and **Transactions**.
 - **Settings > Name on cards** changes the name printed on every card. The starting name is in `config.js`, which is public. A changed name is saved only on the phone and in backup files.
 - **Add** creates a card. Tap a payment to edit or delete it.
 - Sample cards are temporary. Remove them or bring them back in **Settings**. They are left out of backups.
@@ -56,7 +56,7 @@ In **Add card**, **Choose your card** lists the pictures in `designs/`. A card w
 ## Reminders
 
 - **Calendar:** Set reminder adds a monthly event with alerts 15, 10, 5, 2 and 1 days before the due date.
-- **Notifications:** these need the small service in `server/`, a Cloudflare Worker. It stores an anonymous push address and a list of times, never card details. The app shows notification buttons once `config.js` has the service's address and public key, and that address must also be allowed in the `connect-src` rule in `index.html`. The private key belongs in a Worker secret, never in this repository.
+- **Notifications:** turn them on in **Settings**, from the Home Screen app. They are sent by a small Cloudflare Worker in `server/`, which stores an anonymous push address and a list of times, never card details. Its address and public key are in `config.js`, and the address must also be in the `connect-src` rule in `index.html`. The private key is only a Worker secret, `VAPID_PRIVATE`, never in this repository. After changing `server/`, run `npx wrangler deploy -c server/wrangler.jsonc`.
 
 ## Change the app
 

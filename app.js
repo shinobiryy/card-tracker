@@ -18,7 +18,7 @@ const standalone = matchMedia('(display-mode: standalone)').matches || navigator
 const isIPhone = /iPhone|iPad|iPod/.test(navigator.userAgent);
 
 let data = { cards: [], entries: [], categories: [], meta: {} };
-let ui = { tab: 'manage', active: null, open: false };
+let ui = { tab: 'manage', active: null, open: false, page: 0 }; // page: 0 details, 1 transactions
 let persisted = null;
 let busy = false; // a save is running
 let submit = null; // handler for the open sheet
@@ -86,7 +86,7 @@ function manageView() {
   }
   return `<h1 class="sr">Manage</h1><section class="manage"><div class="wallet" id="wallet">${sortedCards().map(plastic).join('')}</div>
     <div id="tools" inert><button type="button" class="btn" data-act="tool-edit">Edit card</button><button type="button" class="btn" data-act="tool-remind">Set reminder</button></div>
-    <div id="panel"></div><div id="drawer"></div>${menuButton}</section>`;
+    <div id="panel"></div>${menuButton}</section>`;
 }
 
 const paymentRow = (e) => `<button type="button" class="entry" data-act="edit-entry" data-id="${e.id}">
@@ -131,18 +131,21 @@ function period(b) {
   return `${from} – ${shortDate(b.to)}${left < 0 ? '' : `<small>Closes ${left === 0 ? 'today' : left === 1 ? 'tomorrow' : `in ${left} days`}</small>`}`;
 }
 
-// Past payments stay hidden behind a bar at the bottom until it is tapped.
-function drawerHtml(c) {
+// Below the open card: details and transactions side by side. Swipe or tap to switch.
+const PAGES = ['Details', 'Transactions'];
+function pagesHtml(c) {
   const past = payments().filter((e) => e.cardId === c.id).sort(newest);
-  if (!past.length) return '';
-  return `<button type="button" class="handle" data-act="drawer" aria-expanded="false"><b>Payments</b><span>${past.length}<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></span></button>
-    <div class="list">${past.map(paymentRow).join('')}</div>`;
+  const list = past.map(paymentRow).join('') || '<p class="quiet hint">No transactions yet. When you mark a bill as paid, it shows here.</p>';
+  return `<div class="switch" role="group" aria-label="Show"><i class="thumb"></i>${PAGES.map((name, i) => `<button type="button" data-act="page" data-id="${i}">${name}</button>`).join('')}</div>
+    <div class="pages"><div class="track"><div class="page">${panelHtml(c)}</div><div class="page list">${list}</div></div></div>`;
 }
-function setDrawer(up) {
-  const d = $('#drawer');
-  d.classList.toggle('up', up);
-  $('.list', d).scrollTop = 0;
-  $('.handle', d).setAttribute('aria-expanded', up);
+function setPage(page) {
+  ui.page = page;
+  const panel = $('#panel');
+  panel.classList.remove('sliding');
+  panel.style.setProperty('--at', page);
+  panel.querySelectorAll('.switch button').forEach((el, i) => el.setAttribute('aria-pressed', i === page));
+  panel.querySelectorAll('.page').forEach((el, i) => { el.inert = i !== page; });
 }
 
 // ---------- 3D card stack ----------
@@ -316,7 +319,6 @@ function moveTo(index, speed = halt()) {
 }
 
 function showOpen() {
-  document.body.classList.toggle('focus', ui.open);
   hideTools();
   if (!stack) return;
   for (const { el, id } of stack.items) {
@@ -325,17 +327,12 @@ function showOpen() {
     el.inert = ui.open && !mine;
   }
   const panel = $('#panel');
-  const drawer = $('#drawer');
   panel.inert = !ui.open;
-  drawer.inert = !ui.open;
   if (!ui.open) return;
   const c = cardOf(ui.active);
-  panel.innerHTML = panelHtml(c);
+  panel.innerHTML = pagesHtml(c);
+  setPage(ui.page);
   panel.style.top = `${OPEN_TOP + stack.h + 14}px`;
-  drawer.innerHTML = drawerHtml(c);
-  drawer.classList.remove('up');
-  const peek = $('.handle', drawer)?.offsetHeight || 0;
-  document.body.style.setProperty('--peek', `${peek}px`);
 }
 
 function setupWallet() {
@@ -377,14 +374,15 @@ function openCard(id) {
   place(stack.items.findIndex((item) => item.id === id)); // closing returns to this card
   setFront(stack.items[pos]);
   ui.open = true;
+  ui.page = 0;
   changedAt = Date.now();
   showOpen();
-  $('#panel').scrollTop = 0;
   glide();
 }
 
 function freePanel() {
-  for (const el of [$('#panel'), $('#drawer')]) el.style.transition = el.style.transform = el.style.opacity = '';
+  const { style } = $('#panel');
+  style.transition = style.transform = style.opacity = '';
 }
 
 function shutCard() {
@@ -429,7 +427,7 @@ view.addEventListener('pointerdown', (ev) => {
   if (!stack || !ev.isPrimary || ev.button) return;
   if (ui.open) {
     pull = { item: stack.front, x: ev.clientX, y: ev.clientY, dy: 0, trail: [[ev.timeStamp, ev.clientY]], on: false,
-      card: ev.target.closest('.plastic.front'), drawer: ev.target.closest('#drawer'), scroller: ev.target.closest('#panel, #drawer.up .list') };
+      card: ev.target.closest('.plastic.front'), panel: ev.target.closest('#panel'), scroller: ev.target.closest('.page') };
     return;
   }
   if (!ev.target.closest('#wallet')) return;
@@ -458,15 +456,24 @@ view.addEventListener('pointermove', (ev) => {
   }
   if (!pull) return;
   const dy = ev.clientY - pull.y;
+  const dx = ev.clientX - pull.x;
+  if (!pull.on && !pull.side && pull.panel && Math.abs(dx) >= 8 && Math.abs(dx) > Math.abs(dy)) {
+    pull.side = pulled = true;
+    pull.x += Math.sign(dx) * 8; // so the pages do not jump when they start moving
+    pull.trail = [[ev.timeStamp, ev.clientX]];
+    hideTools();
+    $('#panel').classList.add('sliding');
+    if (ev.pointerType === 'mouse') view.setPointerCapture(ev.pointerId);
+  }
+  if (pull.side) {
+    pull.trail.push([ev.timeStamp, ev.clientX]);
+    const at = ui.page - (ev.clientX - pull.x) / $('.pages').clientWidth;
+    const end = PAGES.length - 1;
+    $('#panel').style.setProperty('--at', (at < 0 ? at * 0.2 : at > end ? end + (at - end) * 0.2 : at).toFixed(4));
+    return;
+  }
   if (!pull.on) {
     if (Math.abs(dy) < 8) return;
-    const up = $('#drawer').classList.contains('up');
-    if (pull.drawer && (dy < 0 ? !up : up && canPull())) { // the payments list has its own up and down
-      pulled = true;
-      setDrawer(dy < 0);
-      pull = null;
-      return;
-    }
     if ((dy < 0 && !pull.card) || !canPull()) { pull = null; return; } // scrolling the details
     pull.on = pulled = true;
     hideTools();
@@ -481,22 +488,21 @@ view.addEventListener('pointermove', (ev) => {
     const move = pull.dy > 0 ? pull.dy : pull.dy * 0.15;
     setPose(pull.item, OPEN_TOP + move, Math.max(-14, -move * 0.06), 1 - Math.min(0.08, Math.max(0, move) / 2500), 1);
     // The details move with the card and fade, so the two never overlap.
-    for (const el of [$('#panel'), $('#drawer')]) {
-      el.style.transition = 'none';
-      el.style.opacity = Math.max(0, 1 - Math.max(0, pull.dy) / 160);
-    }
-    $('#panel').style.transform = `translate3d(0,${move}px,0)`;
+    const { style } = $('#panel');
+    style.transition = 'none';
+    style.opacity = Math.max(0, 1 - Math.max(0, pull.dy) / 160);
+    style.transform = `translate3d(0,${move}px,0)`;
   });
 });
 // Pixels per millisecond at the moment the finger lifts.
-function liftSpeed(trail, ev) {
-  const [t, y] = trail.find(([at]) => ev.timeStamp - at < 90) || [ev.timeStamp, ev.clientY];
-  return (ev.clientY - y) / Math.max(8, ev.timeStamp - t);
+function liftSpeed(trail, ev, axis = 'clientY') {
+  const [t, from] = trail.find(([at]) => ev.timeStamp - at < 90) || [ev.timeStamp, ev[axis]];
+  return (ev[axis] - from) / Math.max(8, ev.timeStamp - t);
 }
 const canPull = () => !pull.scroller || pull.scroller.scrollTop <= 0;
 // Keeps the browser from scrolling the details while they are being pulled down.
 view.addEventListener('touchmove', (ev) => {
-  if (pull && ev.cancelable && (pull.on || (ev.touches[0].clientY > pull.y && canPull()))) ev.preventDefault();
+  if (pull && ev.cancelable && (pull.on || pull.side || (ev.touches[0].clientY > pull.y && canPull()))) ev.preventDefault();
 }, { passive: false });
 function release(ev) {
   if (!ev.isPrimary) return;
@@ -510,9 +516,16 @@ function release(ev) {
     if (moved && Math.abs(speed) > 1.5 && to === Math.round(from)) to += Math.sign(speed);
     moveTo(to, speed);
   } else if (pull) {
-    const { dy, trail, on } = pull;
+    const { dy, trail, on, side, x } = pull;
     cancelAnimationFrame(pull.frame);
     pull = null;
+    if (side) {
+      const dx = ev.clientX - x;
+      const flick = liftSpeed(trail, ev, 'clientX');
+      const moved = ev.type === 'pointerup' && (Math.abs(dx) > $('.pages').clientWidth * 0.4 || (Math.abs(flick) > 0.25 && flick * dx > 0));
+      setPage(Math.max(0, Math.min(PAGES.length - 1, ui.page - (moved ? Math.sign(dx) : 0))));
+      return;
+    }
     if (!on) return;
     const fast = dy > 30 && liftSpeed(trail, ev) > 0.25;
     if (ev.type === 'pointerup' && (dy > 90 || fast)) shutCard();
@@ -968,7 +981,7 @@ const actions = {
   'sample-add': () => save({ del: sampleIds(), put: sampleData(today()) }, 'Sample cards are in Manage'), // sample
   export: exportBackup,
   import: () => { $('#import-file').value = ''; $('#import-file').click(); },
-  drawer: () => setDrawer(!$('#drawer').classList.contains('up')),
+  page: (i) => setPage(Number(i)),
   holder: holderSheet,
   'tool-edit': tool(() => cardSheet(cardOf(ui.active))),
   'tool-remind': tool(reminderSheet),
