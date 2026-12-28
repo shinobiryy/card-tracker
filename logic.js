@@ -52,7 +52,7 @@ export function fmtMoney(cents) {
 }
 
 export function balance(card, entries, upTo) {
-  let sum = card.opening;
+  let sum = card.opening || 0;
   for (const e of entries) {
     if (e.cardId === card.id && (!upTo || e.date <= upTo)) sum += TYPES[e.type].sign * e.amount;
   }
@@ -75,53 +75,52 @@ export function lastBefore(day, before) {
   return d < before ? d : onDay(shiftMonth(before.slice(0, 7), -1), day);
 }
 
-function cycle(card, entries, due, today) {
-  const closes = lastBefore(card.statementDay, due);
-  const statement = balance(card, entries, closes);
+export function addDays(s, n) {
+  const [y, m, d] = parts(s);
+  return toIso(new Date(y, m - 1, d + n));
+}
+
+// An empty starting balance means the card is used for due dates only.
+export const tracksBalance = (card) => card.opening !== null;
+
+// There is one due date per calendar month, so marks still match if the due day is edited.
+const markFor = (card, due) => (card.paid || []).find((m) => m.due.slice(0, 7) === due.slice(0, 7));
+
+function bill(card, entries, due, today) {
+  const to = lastBefore(card.statementDay, due);
+  const from = addDays(lastBefore(card.statementDay, to), 1);
+  const mark = markFor(card, due);
   let credits = 0;
-  let paid = 0;
+  let lastPayment = null;
   for (const e of entries) {
-    if (e.cardId !== card.id || e.date <= closes || e.date > today) continue;
+    if (e.cardId !== card.id || e.date <= to || e.date > today) continue;
     if (TYPES[e.type].sign < 0) credits += e.amount;
-    if (e.type === 'payment') paid += e.amount;
+    if (e.type === 'payment' && (!lastPayment || e.date > lastPayment)) lastPayment = e.date;
   }
-  return { due, closes, statement, paid, left: Math.max(0, statement - credits) };
-}
-
-// states: late (due date passed with no payment recorded), open (statement not
-// closed yet), clear (nothing left to pay), partial, due
-export function dueInfo(card, entries, today) {
-  if (!card.dueDay || !card.statementDay) return null;
-  const previous = cycle(card, entries, lastBefore(card.dueDay, today), today);
-  if (previous.due >= card.created && previous.left > 0 && previous.paid === 0) {
-    return { ...previous, state: 'late' };
-  }
-  const next = cycle(card, entries, nextOn(card.dueDay, today), today);
-  if (next.closes >= today) return { ...next, state: 'open', left: Math.max(0, balance(card, entries, today)) };
-  if (next.left === 0) return { ...next, state: 'clear' };
-  return { ...next, state: next.paid > 0 ? 'partial' : 'due' };
-}
-
-// Rough: one month of interest on the whole balance.
-export const monthlyInterest = (bal, apr) => (bal > 0 && apr ? Math.round((bal * apr) / 1200) : 0);
-
-// Spending is purchases minus refunds. Interest and fees are counted apart.
-export function monthSummary(entries, ym) {
-  const out = { spent: 0, interest: 0, fees: 0, paid: 0, byCategory: {}, byCard: {} };
-  for (const e of entries) {
-    if (!e.date.startsWith(ym)) continue;
-    if (e.type === 'interest') out.interest += e.amount;
-    else if (e.type === 'fee') out.fees += e.amount;
-    else if (e.type === 'payment') out.paid += e.amount;
-    else {
-      const v = TYPES[e.type].sign * e.amount;
-      const cat = e.categoryId || '';
-      out.spent += v;
-      out.byCategory[cat] = (out.byCategory[cat] || 0) + v;
-      out.byCard[e.cardId] = (out.byCard[e.cardId] || 0) + v;
-    }
-  }
+  const out = { due, from, to, mark, left: null, paidOn: null };
+  if (tracksBalance(card)) {
+    const statement = balance(card, entries, to);
+    out.left = Math.max(0, statement - credits);
+    if (statement <= 0) out.state = 'clear';
+    else if (out.left === 0) out.state = 'paid';
+    else out.state = lastPayment ? 'partial' : 'due';
+  } else out.state = lastPayment ? 'paid' : 'due';
+  if (mark) out.state = 'paid';
+  if (out.state === 'paid') out.paidOn = mark ? mark.on : lastPayment;
   return out;
+}
+
+// The bill to show now. States: late (due date passed, nothing recorded), due,
+// partial, paid, clear (nothing owed), open (billing period still running).
+export function currentBill(card, entries, today) {
+  if (!card.dueDay || !card.statementDay) return null;
+  const previous = bill(card, entries, lastBefore(card.dueDay, today), today);
+  if (previous.due >= card.created && previous.state === 'due') return { ...previous, state: 'late' };
+  const next = bill(card, entries, nextOn(card.dueDay, today), today);
+  if (next.to >= today && !next.mark) {
+    return { ...next, state: 'open', paidOn: null, left: tracksBalance(card) ? Math.max(0, balance(card, entries, today)) : null };
+  }
+  return next;
 }
 
 export function makeBackup({ cards, entries, categories }, when) {
@@ -146,11 +145,16 @@ export function readBackup(text) {
 
   const cards = unique(list(b.cards, 'cards').map((c) => {
     if (!c || !id(c.id) || !str(c.name, 60) || !c.name || !/^(\d{4})?$/.test(c.last4 ?? 'x')
-      || !Number.isSafeInteger(c.opening) || !(c.limit === null || (Number.isSafeInteger(c.limit) && c.limit >= 0))
+      || !(c.opening === null || Number.isSafeInteger(c.opening)) || !(c.limit === null || (Number.isSafeInteger(c.limit) && c.limit >= 0))
       || !(c.apr === null || (Number.isFinite(c.apr) && c.apr >= 0 && c.apr <= 100))
       || !day(c.statementDay) || !day(c.dueDay) || !COLORS.includes(c.color) || !isDate(c.created)) bad('a card is invalid');
     const { name, last4, opening, limit, apr, statementDay, dueDay, color, created } = c;
-    return { id: c.id, name, last4, opening, limit, apr, statementDay, dueDay, color, created };
+    // Backups made before bills could be marked as paid have no "paid" list.
+    const paid = list(c.paid ?? [], 'paid bills').map((m) => {
+      if (!m || !isDate(m.due) || !isDate(m.on) || !(m.entryId === null || id(m.entryId))) bad('a paid bill is invalid');
+      return { due: m.due, on: m.on, entryId: m.entryId };
+    });
+    return { id: c.id, name, last4, opening, limit, apr, statementDay, dueDay, color, created, paid };
   }), 'cards');
   const categories = unique(list(b.categories, 'categories').map((c) => {
     if (!c || !id(c.id) || !str(c.name, 40) || !c.name) bad('a category is invalid');

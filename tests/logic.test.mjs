@@ -30,49 +30,62 @@ test('days clamp to short months and cross years', () => {
   assert.equal(L.shiftMonth('2026-12', 1), '2027-01');
 });
 
-test('due states', () => {
-  const t = '2026-03-20'; // statement closed 03-10, due 04-05
-  const paidFeb = entry('payment', 100, '2026-02-20'); // keeps the previous cycle from being late
-  assert.equal(L.dueInfo(card, [paidFeb], t).state, 'due');
-  assert.equal(L.dueInfo(card, [paidFeb], t).due, '2026-04-05');
-  assert.equal(L.dueInfo(card, [paidFeb], t).left, 9900);
-  assert.equal(L.dueInfo(card, [paidFeb, entry('payment', 900, '2026-03-15')], t).state, 'partial');
-  assert.equal(L.dueInfo(card, [paidFeb, entry('payment', 9900, '2026-03-15')], t).state, 'clear');
-  // new purchases after the statement closed are not due yet
-  assert.equal(L.dueInfo(card, [paidFeb, entry('purchase', 7000, '2026-03-12')], t).left, 9900);
-  assert.equal(L.dueInfo(card, [paidFeb], '2026-03-08').state, 'open');
+const at = (c, e, t) => L.currentBill(c, e, t);
+const fresh = { ...card, created: '2026-03-06' }; // no older bill can be late
+
+test('billing dates and states', () => {
+  const t = '2026-03-20';
+  const b = at(fresh, [], t);
+  assert.deepEqual([b.state, b.due, b.from, b.to, b.left], ['due', '2026-04-05', '2026-02-11', '2026-03-10', 10000]);
+  assert.equal(at(fresh, [entry('payment', 900, '2026-03-15')], t).state, 'partial');
+  const full = at(fresh, [entry('payment', 10000, '2026-03-15')], t);
+  assert.deepEqual([full.state, full.paidOn], ['paid', '2026-03-15']);
+  assert.equal(at(fresh, [entry('purchase', 7000, '2026-03-12')], t).left, 10000); // next bill's purchase
+  assert.equal(at(fresh, [], '2026-03-08').state, 'open');
+  assert.equal(at({ ...fresh, opening: 0 }, [], t).state, 'clear');
+  const end = at({ ...fresh, statementDay: 31, dueDay: 25 }, [], '2026-03-20');
+  assert.deepEqual([end.from, end.to], ['2026-02-01', '2026-02-28']);
 });
 
-test('late only when nothing was paid and the card already existed', () => {
-  const late = L.dueInfo(card, [], '2026-03-08');
-  assert.equal(late.state, 'late');
-  assert.equal(late.due, '2026-03-05');
-  assert.notEqual(L.dueInfo({ ...card, created: '2026-03-08' }, [], '2026-03-08').state, 'late');
-  assert.notEqual(L.dueInfo({ ...card, opening: 0 }, [], '2026-03-08').state, 'late');
-  assert.notEqual(L.dueInfo(card, [entry('payment', 2500, '2026-03-07')], '2026-03-08').state, 'late');
-  assert.notEqual(L.dueInfo({ ...card, created: '2026-02-20' }, [], '2026-03-05').state, 'late'); // due today is not late
-  assert.equal(L.dueInfo({ ...card, dueDay: null }, [], '2026-03-08'), null);
+test('marking a bill as paid', () => {
+  const t = '2026-03-20';
+  const mark = (due) => [{ due, on: '2026-03-18', entryId: null }];
+  assert.equal(at({ ...fresh, paid: mark('2026-04-05') }, [], t).state, 'paid');
+  assert.equal(at({ ...fresh, paid: mark('2026-04-05'), dueDay: 3 }, [], t).state, 'paid');
+  assert.equal(at({ ...fresh, paid: mark('2026-03-05') }, [], t).state, 'due');
+  // the next month starts unpaid again
+  assert.equal(at({ ...fresh, paid: mark('2026-04-05') }, [], '2026-04-20').due, '2026-05-05');
+  assert.equal(at({ ...fresh, paid: mark('2026-04-05') }, [], '2026-04-20').state, 'due');
 });
 
-test('month summary', () => {
-  const s = L.monthSummary([entry('purchase', 5000, '2026-02-01', { categoryId: 'food' }), entry('refund', 1000, '2026-02-09', { categoryId: 'food' }),
-    entry('purchase', 300, '2026-02-10'), entry('fee', 50, '2026-02-10'), entry('payment', 700, '2026-02-10'), entry('purchase', 9, '2026-03-01')], '2026-02');
-  assert.deepEqual([s.spent, s.fees, s.paid, s.byCategory.food, s.byCategory[''], s.byCard.c1], [4300, 50, 700, 4000, 300, 4300]);
+test('due dates only, without a balance', () => {
+  const c = { ...fresh, opening: null };
+  assert.deepEqual([at(c, [], '2026-03-20').state, at(c, [], '2026-03-20').left], ['due', null]);
+  assert.equal(at(c, [entry('payment', 1, '2026-03-19')], '2026-03-20').state, 'paid');
+  assert.equal(at(c, [], '2026-04-06').state, 'late');
 });
 
-test('interest estimate', () => {
-  assert.equal(L.monthlyInterest(100000, 24), 2000);
-  assert.equal(L.monthlyInterest(-100, 24), 0);
-  assert.equal(L.monthlyInterest(100, null), 0);
+test('late only when nothing was recorded and the card already existed', () => {
+  const late = at(card, [], '2026-03-08');
+  assert.deepEqual([late.state, late.due], ['late', '2026-03-05']);
+  assert.notEqual(at({ ...card, created: '2026-03-08' }, [], '2026-03-08').state, 'late');
+  assert.notEqual(at({ ...card, opening: 0 }, [], '2026-03-08').state, 'late');
+  assert.notEqual(at(card, [entry('payment', 2500, '2026-03-07')], '2026-03-08').state, 'late');
+  assert.notEqual(at({ ...card, created: '2026-02-20' }, [], '2026-03-05').state, 'late'); // due today
+  assert.equal(at({ ...card, dueDay: null }, [], '2026-03-08'), null);
 });
 
 test('backup round trip and rejection', () => {
-  const data = { cards: [card], categories: [{ id: 'food', name: 'Food' }], entries: [entry('purchase', 5000, '2026-02-01', { categoryId: 'food' })] };
+  const data = { cards: [{ ...card, paid: [{ due: '2026-02-05', on: '2026-02-01', entryId: null }] }, { ...card, id: 'c2', opening: null, paid: [] }], categories: [{ id: 'food', name: 'Food' }], entries: [entry('purchase', 5000, '2026-02-01', { categoryId: 'food' })] };
   const good = L.makeBackup(data, '2026-02-02T00:00:00.000Z');
   const { exportedAt, ...back } = L.readBackup(JSON.stringify(good));
   assert.deepEqual(back, data);
   assert.equal(exportedAt, '2026-02-02T00:00:00.000Z');
   const broken = (f) => { const c = structuredClone(good); f(c); return () => L.readBackup(JSON.stringify(c)); };
+  const old = structuredClone(good);
+  delete old.cards[0].paid; // made by the first version of the app
+  assert.deepEqual(L.readBackup(JSON.stringify(old)).cards[0].paid, []);
+  assert.throws(broken((c) => { c.cards[0].paid[0].on = 'x'; }));
   assert.throws(() => L.readBackup('nope'));
   assert.throws(() => L.readBackup('null'));
   assert.throws(broken((c) => { c.app = 'x'; }));

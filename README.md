@@ -23,16 +23,18 @@ Each phone has its own separate data.
 
 ## Back up
 
-**Settings > Back up now** creates a file. Save it to Files, then keep a copy off the phone. The file is not encrypted.
+**Settings (gear icon) > Back up now** creates a file. Save it to Files, then keep a copy off the phone. The file is not encrypted.
 **Restore a backup** replaces everything on that device.
 
 Back up before you remove the app from the Home Screen, since removing it can delete the data.
 
-## How due dates work
+## How bills work
 
-- The statement balance is what you owed on the statement day. Later purchases are not counted as due yet.
-- A due date is flagged only if it passed with **no** payment recorded. The app does not know your minimum payment, so check your bank for that.
-- The interest figure is a rough estimate: balance x APR / 12.
+- **Billing day** is the day a bill closes. **Due day** is when it must be paid. The billing dates shown run from the day after one bill closes to the day the next one does.
+- **Mark as paid** covers that one bill. The next bill starts unpaid.
+- Leave the balance empty to track due dates only.
+- With a balance, purchases made after a bill closes count toward the next bill.
+- A bill is late only if its due date passed with no payment recorded. The app does not know your minimum payment, so check your bank for that.
 
 ## Change the app
 
