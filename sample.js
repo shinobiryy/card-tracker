@@ -28,6 +28,6 @@ export function sampleData(today) {
   add('paid', 'Sample Mastercard', '1881', 'cobalt', 9, [[2, 1532075, 'Bank transfer'], [31, 990000]], null, true);
   add('due', 'Sample Cashback', '7005', 'forest', 16, [[18, 450000]]);
   add('many', 'Sample Rewards', '6402', 'teal', 21, [[13, 310000], [44, 275050, 'GCash'], [74, 501000], [105, 188000], [135, 420000, 'Bank transfer'], [166, 365000]], 612575);
-  add('open', 'Sample Gold', '1001', 'ochre', 25, [[8, 1200000]]);
+  add('open', 'Sample Gold', '1001', 'ochre', 25, [[8, 1200000]], 89900);
   return { cards, entries };
 }

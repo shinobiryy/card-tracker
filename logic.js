@@ -131,24 +131,34 @@ function bill(card, entries, due, today) {
   return { due, from, to, mark, amount, entryId, state: mark || paid.length ? 'paid' : 'due', paidOn: mark?.on || dates.at(-1) || null };
 }
 
+export const owes = (card) => card.balance > 0;
+
 // The bill to show now. States: late (due date passed, no payment), due, paid,
-// open (billing period still running).
+// open (billing period still running), idle (no balance, so nothing to pay).
 export function currentBill(card, entries, today) {
   if (!card.dueDay || !card.statementDay) return null;
+  const after = (b) => bill(card, entries, nextOn(card.dueDay, addDays(b.due, 1)), today);
   const previous = bill(card, entries, lastBefore(card.dueDay, today), today);
-  if (previous.due >= card.created && previous.state === 'due') return { ...previous, state: 'late' };
-  // A late bill paid today stays on screen as paid, so a second tap cannot pay the next one.
+  let next = bill(card, entries, nextOn(card.dueDay, today), today);
+  if (owes(card)) {
+    if (previous.due >= card.created && previous.state === 'due') return { ...previous, state: 'late' };
+    // A balance entered after paying belongs to the next bill.
+    while (next.state === 'paid') next = after(next);
+    return next.to >= today ? { ...next, state: 'open' } : next;
+  }
+  // A late bill paid today stays on screen as paid.
   if (previous.mark?.on === today) return previous;
-  const next = bill(card, entries, nextOn(card.dueDay, today), today);
-  return next.to >= today && !next.mark ? { ...next, state: 'open' } : next;
+  if (next.state === 'paid') return next;
+  while (next.to < today) next = after(next);
+  return { ...next, state: 'idle' };
 }
 
-// Reminders for the next year, for bills with no payment yet.
+// Reminders for the next year, for unpaid bills on cards that have a balance.
 export const ALERT_DAYS = [15, 10, 5, 2, 1];
 export function alertsFor(cards, entries, today) {
   const out = [];
   for (const card of cards) {
-    if (!card.dueDay || !card.statementDay) continue;
+    if (!card.dueDay || !card.statementDay || !owes(card)) continue;
     let due = nextOn(card.dueDay, today);
     for (let i = 0; i < 13; i++) {
       if (bill(card, entries, due, today).state !== 'paid') {

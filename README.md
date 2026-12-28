@@ -31,10 +31,11 @@ Back up before you remove the app from the Home Screen, since removing it can de
 ## Getting around
 
 - Swipe up or down through the cards. Tap one to open it.
-- To go back, pull the card down or double tap it.
+- To go back, pull down anywhere on the screen or double tap the card.
+- Swipe from left to right for **Add card** and **Settings**. In Settings, the same swipe goes back.
 - Tap the open card once for **Edit card** and **Set reminder**.
 - Past payments sit at the bottom. Tap them to bring up the full list.
-- **Settings > Name on cards** prints a name on every card. It is saved only on the phone and in backup files.
+- **Settings > Name on cards** changes the name printed on every card. The starting name is in `config.js`, which is public. A changed name is saved only on the phone and in backup files.
 - **Add** creates a card. Tap a payment to edit or delete it.
 - Sample cards are temporary. Remove them or bring them back in **Settings**. They are left out of backups.
 - A dot on **Settings** means it is time to back up.
@@ -47,7 +48,8 @@ Back up before you remove the app from the Home Screen, since removing it can de
 
 - **Billing day** is the day a bill closes. **Due day** is when it must be paid. The billing dates shown run from the day after one bill closes to the day the next one does.
 - **Mark as paid** covers that one bill and records today's date. If the card has a balance, it becomes the amount paid and is cleared. Tap **Date paid** or **Amount paid** to change them.
-- A bill is late if its due date passed with no payment recorded.
+- A card with no balance shows its next billing date and has nothing to mark as paid. Add a balance to see its due date.
+- A bill is late if its due date passed with a balance and no payment recorded.
 - Amounts are in Philippine pesos.
 
 ## Reminders

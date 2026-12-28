@@ -3,6 +3,7 @@ import { loadAll, write } from './db.js';
 import { isSample, sampleData } from './sample.js'; // sample
 import { scanCard } from './scan.js';
 import * as push from './push.js';
+import { HOLDER } from './config.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const view = $('#view');
@@ -29,6 +30,7 @@ const byName = (a, b) => a.name.localeCompare(b.name);
 const newest = (a, b) => b.date.localeCompare(a.date) || b.at - a.at;
 const paidText = (e) => (e.amount ? money(e.amount) : 'Paid');
 const cardOf = (id) => data.cards.find((c) => c.id === id);
+const holder = () => data.meta.holder ?? HOLDER; // an emptied name stays empty
 const digits = (c) => (c.last4 ? `•••• ${esc(c.last4)}` : '');
 
 // Data from earlier versions can hold purchases. They stay stored but are not shown.
@@ -47,12 +49,13 @@ function statusText(b) {
   if (!b) return 'No due date';
   if (b.state === 'late') return dueWhen(b);
   if (b.state === 'paid') return 'Paid';
+  if (b.state === 'idle') return `Billing ${shortDate(b.to)}`; // nothing owed, so no due date
   return `Due ${shortDate(b.due)}`;
 }
 
-// Soonest due date first, so the most urgent card is in front.
-const sortedCards = () => data.cards.map((c) => ({ c, due: billOf(c)?.due || '9' }))
-  .sort((a, b) => a.due.localeCompare(b.due) || byName(a.c, b.c)).map(({ c }) => c);
+// Cards with something to pay come first, soonest due date in front.
+const sortedCards = () => data.cards.map((c) => ({ c, idle: !L.owes(c), due: billOf(c)?.due || '9' }))
+  .sort((a, b) => a.idle - b.idle || a.due.localeCompare(b.due) || byName(a.c, b.c)).map(({ c }) => c);
 
 // ---------- views ----------
 const backupDue = () => {
@@ -69,16 +72,18 @@ function plastic(c) {
   if (c.photo) return `${open} class="plastic photo" aria-label="${esc(c.name)}, ${statusText(b)}"><img src="${c.photo}" alt="" draggable="false"><span class="row">${pill}</span><i class="shade"></i></button>`;
   return `${open} class="plastic ${c.color}">
     <span class="row"><b>${esc(c.name)}</b>${pill}</span>
-    <span class="chip"></span><span class="row foot"><span>${esc(data.meta.holder || '')}</span><span>${digits(c)}&nbsp;</span></span><i class="shade"></i></button>`;
+    <span class="chip"></span><span class="row foot"><span>${esc(holder())}</span><span>${digits(c)}&nbsp;</span></span><i class="shade"></i></button>`;
 }
 
+const menuHint = () => `<button type="button" class="btn sr" data-act="menu">Options</button>${data.meta.knowsMenu ? '' : '<p class="swipehint">Swipe right for options</p>'}`;
 function manageView() {
   if (!data.cards.length) {
-    return `<section class="body empty"><h1>No cards yet</h1>${installNote()}<p>Tap Add to put in your first card. You need its name, billing day and due day.</p></section>`;
+    return `<section class="body empty"><h1>No cards yet</h1>${installNote()}<p>To add one, you need its name, billing day and due day.</p>
+      <p><button type="button" class="btn primary" data-act="new-card">Add card</button></p>${menuHint()}</section>`;
   }
   return `<h1 class="sr">Manage</h1><section class="manage"><div class="wallet" id="wallet">${sortedCards().map(plastic).join('')}</div>
     <div id="tools" inert><button type="button" class="btn" data-act="tool-edit">Edit card</button><button type="button" class="btn" data-act="tool-remind">Set reminder</button></div>
-    <div id="panel"></div><div id="drawer"></div></section>`;
+    <div id="panel"></div><div id="drawer"></div>${menuHint()}</section>`;
 }
 
 const paymentRow = (e) => `<button type="button" class="entry" data-act="edit-entry" data-id="${e.id}">
@@ -86,18 +91,19 @@ const paymentRow = (e) => `<button type="button" class="entry" data-act="edit-en
 
 function panelHtml(c) {
   const b = billOf(c);
-  const back = `<button type="button" class="sr" data-act="shut">Back to all cards</button>${data.meta.knowsPull ? '' : '<p class="quiet hint">Tap the card for options. Pull it down or double tap it to go back.</p>'}`;
+  const back = `<button type="button" class="sr" data-act="shut">Back to all cards</button>${data.meta.knowsPull ? '' : '<p class="quiet hint">Tap the card for options. Pull down anywhere to go back.</p>'}`;
   if (!b) return `<p>This card needs a billing day and a due day. Tap the card, then Edit card.</p>${back}`;
   const paid = b.state === 'paid';
+  const idle = b.state === 'idle';
   const change = (text) => (b.entryId ? `<button type="button" class="link" data-act="edit-entry" data-id="${b.entryId}">${text}</button>` : text);
   const rows = [...(c.photo ? [['Card', `${esc(c.name)} ${digits(c)}`]] : []),
-    ['Due date', `${shortDate(b.due)}${paid ? '' : `<small class="${b.state === 'late' ? 'late' : ''}">${dueWhen(b)}</small>`}`],
-    ['Billing dates', `${shortDate(b.from)} to ${shortDate(b.to)}${b.state === 'open' ? '<small>Still running</small>' : ''}`],
+    ['Due date', `${shortDate(b.due)}${paid || idle ? '' : `<small class="${b.state === 'late' ? 'late' : ''}">${dueWhen(b)}</small>`}`],
+    ['Billing dates', `${shortDate(b.from)} to ${shortDate(b.to)}${b.state === 'open' || idle ? '<small>Still running</small>' : ''}`],
     ['Balance', `<button type="button" class="link" data-act="balance">${c.balance === null || c.balance === undefined ? 'Add' : money(c.balance)}</button>`],
-    ['Amount paid', paid ? change(b.amount ? money(b.amount) : 'Add') : '<span class="quiet">Not paid yet</span>'],
+    ['Amount paid', paid ? change(b.amount ? money(b.amount) : 'Add') : `<span class="quiet">${idle ? 'Nothing to pay' : 'Not paid yet'}</span>`],
     ...(paid ? [['Date paid', change(shortDate(b.paidOn))]] : [])];
   const main = paid ? `<p class="paid"><b>✓ Paid</b>${b.mark ? '<button type="button" class="link" data-act="unmark">Undo</button>' : ''}</p>`
-    : '<button type="button" class="btn primary wide" data-act="mark-paid">Mark as paid</button>';
+    : idle ? '' : '<button type="button" class="btn primary wide" data-act="mark-paid">Mark as paid</button>';
   return `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${main}${back}`;
 }
 
@@ -110,6 +116,7 @@ function drawerHtml(c) {
 }
 function setDrawer(up) {
   const d = $('#drawer');
+  if (up && d.querySelectorAll('.entry').length < 3) return; // all of it already shows
   d.classList.toggle('up', up);
   $('.list', d).scrollTop = 0;
   $('.handle', d).setAttribute('aria-expanded', up);
@@ -258,7 +265,7 @@ function setupWallet() {
   stack = null;
   if (w) {
     const items = [...w.querySelectorAll('.plastic')].map((el) => ({ el, id: el.dataset.id, shade: $('.shade', el) }));
-    stack = { items, h: items[0].el.offsetHeight, height: w.clientHeight, room: w.clientHeight - $('#tabs').offsetHeight, front: null };
+    stack = { items, h: items[0].el.offsetHeight, height: w.clientHeight, room: w.clientHeight, front: null };
     pos = Math.max(0, items.findIndex(({ id }) => id === ui.active));
     setFront(items[pos]);
     const tools = $('#tools');
@@ -320,38 +327,38 @@ function toggleTools() {
 const tool = (work) => () => { if (Date.now() - toolsAt < 400) shutCard(); else { hideTools(); work(); } };
 
 let lastTap = 0;
-let pulled = false;
+let pulled = false; // a swipe is under way, so the click that ends it is not a tap
+document.addEventListener('click', (ev) => { if (pulled) { ev.stopPropagation(); ev.preventDefault(); } }, true);
 function tapCard(id) {
-  if (pulled) { pulled = false; return; } // the end of a swipe is not a tap
   const now = Date.now();
   if (now - changedAt < 350) return; // ignore taps while the card is moving
   if (!ui.open) { lastTap = 0; openCard(id); return; }
   if (now - lastTap < 400) { lastTap = 0; shutCard(); } else { lastTap = now; toggleTools(); }
 }
 
-// Swiping the stack, and pulling the open card down to go back.
+// Swiping the stack, and pulling down anywhere on an open card to go back.
 let drag = null;
 let pull = null;
 view.addEventListener('pointerdown', (ev) => {
   pulled = false;
   if (!stack || !ev.isPrimary || ev.button) return;
   if (ui.open) {
-    const el = ev.target.closest('.plastic.front');
-    if (el) pull = { item: stack.front, y: ev.clientY, dy: 0, at: ev.timeStamp };
+    pull = { item: stack.front, x: ev.clientX, y: ev.clientY, dy: 0, trail: [[ev.timeStamp, ev.clientY]], on: false,
+      card: ev.target.closest('.plastic.front'), drawer: ev.target.closest('#drawer'), scroller: ev.target.closest('#panel, #drawer.up .list') };
     return;
   }
   if (!ev.target.closest('#wallet')) return;
   $('#wallet').classList.remove('glide');
   if (Math.abs(halt()) > 1) pulled = true; // catching a moving stack is not a tap
   pose();
-  drag = { y: ev.clientY, from: pos, moved: false, trail: [[ev.timeStamp, ev.clientY]] };
+  drag = { x: ev.clientX, y: ev.clientY, from: pos, moved: false, trail: [[ev.timeStamp, ev.clientY]] };
 });
 view.addEventListener('pointermove', (ev) => {
   if (!ev.isPrimary) return;
   if (drag) {
     const dy = ev.clientY - drag.y;
     if (!drag.moved) {
-      if (Math.abs(dy) < 6) return;
+      if (Math.abs(dy) < 6 || slide?.on || Math.abs(ev.clientX - drag.x) > Math.abs(dy)) return;
       drag.moved = pulled = true;
       drag.y += Math.sign(dy) * 6; // so the stack does not jump when it starts moving
       if (ev.pointerType === 'mouse') view.setPointerCapture(ev.pointerId);
@@ -366,14 +373,23 @@ view.addEventListener('pointermove', (ev) => {
   }
   if (!pull) return;
   const dy = ev.clientY - pull.y;
-  if (!pulled) {
+  if (!pull.on) {
     if (Math.abs(dy) < 8) return;
-    pulled = true;
+    const up = $('#drawer').classList.contains('up');
+    if (pull.drawer && (dy < 0 ? !up : up && canPull())) { // the payments list has its own up and down
+      pulled = true;
+      setDrawer(dy < 0);
+      pull = null;
+      return;
+    }
+    if ((dy < 0 && !pull.card) || !canPull()) { pull = null; return; } // scrolling the details
+    pull.on = pulled = true;
     hideTools();
     $('#wallet').classList.remove('glide');
     if (ev.pointerType === 'mouse') view.setPointerCapture(ev.pointerId);
   }
   pull.dy = dy;
+  pull.trail.push([ev.timeStamp, ev.clientY]);
   pull.frame ||= requestAnimationFrame(() => {
     if (!pull) return;
     pull.frame = 0;
@@ -387,34 +403,93 @@ view.addEventListener('pointermove', (ev) => {
     $('#panel').style.transform = `translate3d(0,${move}px,0)`;
   });
 });
+// Pixels per millisecond at the moment the finger lifts.
+function liftSpeed(trail, ev) {
+  const [t, y] = trail.find(([at]) => ev.timeStamp - at < 90) || [ev.timeStamp, ev.clientY];
+  return (ev.clientY - y) / Math.max(8, ev.timeStamp - t);
+}
+const canPull = () => !pull.scroller || pull.scroller.scrollTop <= 0;
+// Keeps the browser from scrolling the details while they are being pulled down.
+view.addEventListener('touchmove', (ev) => {
+  if (pull && ev.cancelable && (pull.on || (ev.touches[0].clientY > pull.y && canPull()))) ev.preventDefault();
+}, { passive: false });
 function release(ev) {
   if (!ev.isPrimary) return;
-  if (pulled) setTimeout(() => { pulled = false; }, 50); // outlives only the click that ends this swipe
   if (drag) {
     const { moved, trail, from } = drag;
     drag = null;
     let speed = 0;
-    if (moved) {
-      const recent = trail.filter(([t]) => ev.timeStamp - t < 90);
-      const [t0, y0] = recent[0] || [ev.timeStamp, ev.clientY];
-      speed = Math.max(-14, Math.min(14, (-(ev.clientY - y0) / STEP / Math.max(8, ev.timeStamp - t0)) * 1000));
-    }
+    if (moved) speed = Math.max(-14, Math.min(14, (-liftSpeed(trail, ev) / STEP) * 1000));
     // A flick always moves at least one card; a stronger one moves more.
     let to = Math.round(pos + speed * 0.16);
     if (moved && Math.abs(speed) > 1.5 && to === Math.round(from)) to += Math.sign(speed);
     moveTo(to, speed);
   } else if (pull) {
-    const { dy, at } = pull;
+    const { dy, trail, on } = pull;
     cancelAnimationFrame(pull.frame);
     pull = null;
-    if (!pulled) return;
-    const fast = dy > 30 && dy / Math.max(1, ev.timeStamp - at) > 0.25;
+    if (!on) return;
+    const fast = dy > 30 && liftSpeed(trail, ev) > 0.25;
     if (ev.type === 'pointerup' && (dy > 90 || fast)) shutCard();
     else { freePanel(); glide(); }
   }
 }
 view.addEventListener('pointerup', release);
 view.addEventListener('pointercancel', release);
+
+// Options slide in from the left with a swipe to the right.
+const menu = $('#menu');
+const scrim = $('#scrim');
+let slide = null;
+function setMenu(open) {
+  for (const el of [menu, scrim]) {
+    el.style.transition = el.style.transform = el.style.opacity = '';
+    el.classList.toggle('shown', open);
+  }
+  menu.inert = !open;
+  view.inert = open;
+  if (open && !data.meta.knowsMenu) {
+    data.meta.knowsMenu = true;
+    $('.swipehint')?.remove();
+    write({ put: { meta: [{ id: 'knowsMenu', value: true }] } }).catch(console.error);
+  }
+}
+document.addEventListener('pointerdown', (ev) => {
+  slide = null;
+  if (!ev.isPrimary || ev.button || ui.open || document.querySelector('dialog[open]')) return;
+  if (!ev.target.closest('#view, #menu, #scrim')) return;
+  pulled = pulled && Boolean(drag);
+  slide = { x: ev.clientX, y: ev.clientY, dx: 0, at: ev.timeStamp, from: menu.inert ? 0 : 1, width: menu.offsetWidth, on: false };
+});
+document.addEventListener('pointermove', (ev) => {
+  if (!slide || !ev.isPrimary) return;
+  const dx = ev.clientX - slide.x;
+  if (!slide.on) {
+    const dy = Math.abs(ev.clientY - slide.y);
+    if (drag?.moved || (dy > 8 && dy >= Math.abs(dx))) { slide = null; return; }
+    if (Math.abs(dx) < 8) return;
+    slide.on = pulled = true;
+  }
+  slide.dx = dx;
+  if (ui.tab === 'settings' && !slide.from) return; // there, the swipe goes back to the cards
+  const shown = Math.max(0, Math.min(1, slide.from + dx / slide.width));
+  menu.style.transition = scrim.style.transition = 'none';
+  menu.style.transform = `translate3d(${((shown - 1) * 102).toFixed(2)}%,0,0)`;
+  scrim.style.opacity = shown;
+});
+function endSlide(ev) {
+  if (!ev.isPrimary) return;
+  if (pulled) setTimeout(() => { pulled = false; }, 50); // outlives only the click that ends this swipe
+  if (!slide?.on) { slide = null; return; }
+  const { dx, at, from, width } = slide;
+  slide = null;
+  const fast = Math.abs(dx) > 24 && Math.abs(dx) / Math.max(1, ev.timeStamp - at) > 0.3;
+  const moved = ev.type === 'pointerup' && (fast || Math.abs(dx) > width * 0.35);
+  if (ui.tab === 'settings' && !from) { if (moved && dx > 0) go({ tab: 'manage' }); return; }
+  setMenu(moved ? dx > 0 : from === 1);
+}
+document.addEventListener('pointerup', endSlide);
+document.addEventListener('pointercancel', endSlide);
 
 // Mouse wheel, arrow keys and tabbing do the same as a swipe.
 let wheelEnd;
@@ -432,9 +507,9 @@ view.addEventListener('focusin', (ev) => {
 });
 document.addEventListener('keydown', (ev) => {
   if (sheet.open) return;
-  if (ev.key === 'Escape') shutCard();
+  if (ev.key === 'Escape') { if (menu.inert) shutCard(); else setMenu(false); }
   const by = { ArrowDown: 1, ArrowUp: -1 }[ev.key];
-  if (by && stack && !ui.open) { ev.preventDefault(); moveTo(Math.round(pos) + by); }
+  if (by && stack && !ui.open && menu.inert) { ev.preventDefault(); moveTo(Math.round(pos) + by); }
 });
 
 // ---------- reminders ----------
@@ -485,9 +560,9 @@ const sampleIds = () => ({ cards: data.cards.filter((c) => isSample(c.id)).map((
 
 function settingsView() {
   const last = data.meta.lastBackup;
-  return `<h1 class="sr">Settings</h1><section class="body">${installNote()}
-    <h2>Name on cards</h2><p>${data.meta.holder ? esc(data.meta.holder) : 'Printed on every card. Saved only on this phone.'}</p>
-    <p><button type="button" class="btn" data-act="holder">${data.meta.holder ? 'Change name' : 'Add name'}</button></p>${pushBlock().replaceAll('h3', 'h2')}
+  return `<h1 class="sr">Settings</h1><section class="body"><button type="button" class="link" data-act="tab" data-id="manage">‹ Cards</button>${installNote()}
+    <h2>Name on cards</h2><p>${esc(holder()) || 'No name is printed.'}</p>
+    <p><button type="button" class="btn" data-act="holder">${holder() ? 'Change name' : 'Add name'}</button></p>${pushBlock().replaceAll('h3', 'h2')}
     <h2>Backup</h2>${backupDue() ? `<p class="notice"><b>${last ? 'Your last backup is over 30 days old.' : 'You have no backup yet.'}</b> It is the only way to get your records back if you lose the phone or the app.</p>` : ''}
     <p>${last ? `Last backup: ${shortDate(L.toIso(new Date(last)))}. ` : ''}The file is not encrypted, so keep it somewhere private.</p>
     <p class="actions"><button type="button" class="btn primary" data-act="export">Back up now</button><button type="button" class="btn" data-act="import">Restore a backup</button></p>
@@ -498,10 +573,7 @@ function settingsView() {
 function render() {
   if (!cardOf(ui.active)) { ui.active = null; ui.open = false; }
   view.innerHTML = { manage: manageView, settings: settingsView }[ui.tab]();
-  for (const b of document.querySelectorAll('#tabs [data-act=tab]')) {
-    if (b.dataset.id === ui.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
-  }
-  $('#tabs [data-id=settings]').classList.toggle('dot', backupDue());
+  $('#menu [data-id=settings]').classList.toggle('dot', backupDue());
   setupWallet();
 }
 
@@ -648,7 +720,7 @@ function balanceSheet() {
 }
 
 function holderSheet() {
-  openSheet('Name on cards', field('holder', 'Name', `maxlength="40" autocapitalize="words" spellcheck="false" value="${esc(data.meta.holder || '')}"`, 'Leave empty to remove it'),
+  openSheet('Name on cards', field('holder', 'Name', `maxlength="40" autocapitalize="words" spellcheck="false" value="${esc(holder())}"`, 'Leave empty to remove it'),
     (f) => save({ put: { meta: [{ id: 'holder', value: f.get('holder').trim() }] } }, 'Name saved'));
 }
 
@@ -740,7 +812,7 @@ async function shareOrDownload(file) {
 
 async function exportBackup() {
   const now = new Date().toISOString();
-  const file = new File([JSON.stringify(L.makeBackup({ ...data, holder: data.meta.holder || null, cards: realCards(), entries: data.entries.filter((e) => !isSample(e.cardId)) }, now), null, 1)], `card-tracker-${today()}.json`, { type: 'application/json' });
+  const file = new File([JSON.stringify(L.makeBackup({ ...data, holder: holder() || null, cards: realCards(), entries: data.entries.filter((e) => !isSample(e.cardId)) }, now), null, 1)], `card-tracker-${today()}.json`, { type: 'application/json' });
   if (!await shareOrDownload(file)) { toast('Backup cancelled.'); return; }
   await save({ put: { meta: [{ id: 'lastBackup', value: now }] } }, 'Backup file created. Check that it saved.');
 }
@@ -771,6 +843,8 @@ function reminderSheet() {
 // ---------- events ----------
 const actions = {
   tab: (id) => go({ tab: id }),
+  menu: () => { setMenu(true); $('button', menu).focus(); },
+  'menu-close': () => setMenu(false),
   card: tapCard,
   shut: shutCard,
   'mark-paid': payNow,
@@ -797,7 +871,7 @@ const actions = {
   'sample-add': () => save({ del: sampleIds(), put: sampleData(today()) }, 'Sample cards are in Manage'), // sample
   export: exportBackup,
   import: () => { $('#import-file').value = ''; $('#import-file').click(); },
-  drawer: () => { if (payments().filter((e) => e.cardId === ui.active).length > 2) setDrawer(!$('#drawer').classList.contains('up')); },
+  drawer: () => setDrawer(!$('#drawer').classList.contains('up')),
   holder: holderSheet,
   'tool-edit': tool(() => cardSheet(cardOf(ui.active))),
   'tool-remind': tool(reminderSheet),
@@ -829,7 +903,9 @@ const actions = {
 
 document.addEventListener('click', (ev) => {
   const el = ev.target.closest('[data-act]');
-  if (el) actions[el.dataset.act](el.dataset.id, el);
+  if (!el) return;
+  if (el.closest('#menu')) setMenu(false);
+  actions[el.dataset.act](el.dataset.id, el);
 });
 sheet.addEventListener('submit', async (ev) => {
   ev.preventDefault();
@@ -867,7 +943,7 @@ async function start() {
   } catch (err) {
     console.error(err);
     view.innerHTML = '<section class="body top"><h1>Storage is not available</h1><p>This app cannot open its on-device database. Turn off Private Browsing and try again.</p></section>';
-    $('#tabs').hidden = true;
+    menu.hidden = true;
     return;
   }
   render();
