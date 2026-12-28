@@ -97,7 +97,6 @@ p.paid .link { color: inherit; text-decoration: underline; }
 .entry b { font-weight: 600; overflow-wrap: anywhere; }
 .entry small { display: block; color: var(--quiet); font-size: 14px; }
 .amt { flex: none; font-variant-numeric: tabular-nums; }
-.credit { color: light-dark(#1d6a43, #7fd3a6); }
 dl { display: grid; grid-template-columns: auto minmax(0, 1fr); margin: 0; }
 dt, dd { margin: 0; padding: 10px 0; border-bottom: 1px solid var(--line); }
 dt { color: var(--quiet); padding-right: 16px; }

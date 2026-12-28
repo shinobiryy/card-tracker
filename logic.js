@@ -1,13 +1,9 @@
 // Money and date rules. No browser APIs here, so it can be tested with Node.
 // Amounts are whole cents. Dates are local "YYYY-MM-DD" strings.
 
-export const TYPES = {
-  purchase: { label: 'Purchase', sign: 1 },
-  payment: { label: 'Payment', sign: -1 },
-  refund: { label: 'Refund', sign: -1 },
-  interest: { label: 'Interest', sign: 1 },
-  fee: { label: 'Fee', sign: 1 },
-};
+// Only payments are used now. The others can still appear in data from earlier
+// versions, which is kept but not shown.
+const TYPES = ['payment', 'purchase', 'refund', 'interest', 'fee'];
 
 export const COLORS = ['plum', 'coral', 'cobalt', 'forest', 'ink', 'ochre'];
 
@@ -37,7 +33,7 @@ export function shiftMonth(ym, by) {
 
 // "1,234.5" -> 123450. Returns null when it is not a valid amount.
 export function parseMoney(text) {
-  const t = String(text).trim().replace(/^(-?)\$/, '$1');
+  const t = String(text).trim().replace(/^(-?)[₱$]/, '$1');
   if (!/^-?(\d+|\d{1,3}(,\d{3})+)?(\.\d{0,2})?$/.test(t) || !/\d/.test(t)) return null;
   const neg = t.startsWith('-');
   const [whole, frac = ''] = t.replace(/[-,]/g, '').split('.');
@@ -48,15 +44,7 @@ export function parseMoney(text) {
 
 export function fmtMoney(cents) {
   const s = (Math.abs(cents) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return `${cents < 0 ? '-' : ''}$${s}`;
-}
-
-export function balance(card, entries, upTo) {
-  let sum = card.opening || 0;
-  for (const e of entries) {
-    if (e.cardId === card.id && (!upTo || e.date <= upTo)) sum += TYPES[e.type].sign * e.amount;
-  }
-  return sum;
+  return `${cents < 0 ? '-' : ''}₱${s}`;
 }
 
 // A day such as 31 falls on the last day of shorter months.
@@ -80,47 +68,49 @@ export function addDays(s, n) {
   return toIso(new Date(y, m - 1, d + n));
 }
 
-// An empty starting balance means the card is used for due dates only.
-export const tracksBalance = (card) => card.opening !== null;
-
 // There is one due date per calendar month, so marks still match if the due day is edited.
 const markFor = (card, due) => (card.paid || []).find((m) => m.due.slice(0, 7) === due.slice(0, 7));
 
 function bill(card, entries, due, today) {
   const to = lastBefore(card.statementDay, due);
   const from = addDays(lastBefore(card.statementDay, to), 1);
+  const nextTo = lastBefore(card.statementDay, nextOn(card.dueDay, addDays(due, 1)));
   const mark = markFor(card, due);
-  let credits = 0;
-  let lastPayment = null;
-  for (const e of entries) {
-    if (e.cardId !== card.id || e.date <= to || e.date > today) continue;
-    if (TYPES[e.type].sign < 0) credits += e.amount;
-    if (e.type === 'payment' && (!lastPayment || e.date > lastPayment)) lastPayment = e.date;
-  }
-  const out = { due, from, to, mark, left: null, paidOn: null };
-  if (tracksBalance(card)) {
-    const statement = balance(card, entries, to);
-    out.left = Math.max(0, statement - credits);
-    if (statement <= 0) out.state = 'clear';
-    else if (out.left === 0) out.state = 'paid';
-    else out.state = lastPayment ? 'partial' : 'due';
-  } else out.state = lastPayment ? 'paid' : 'due';
-  if (mark) out.state = 'paid';
-  if (out.state === 'paid') out.paidOn = mark ? mark.on : lastPayment;
-  return out;
+  // A payment tied to a bill counts for that bill only. Others count for the
+  // bill that was out on the day they were made.
+  const tied = new Set((card.paid || []).map((m) => m.entryId));
+  const paid = entries.filter((e) => e.cardId === card.id && e.type === 'payment'
+    && (tied.has(e.id) ? mark?.entryId === e.id : e.date > to && e.date <= nextTo && e.date <= today));
+  const amount = paid.reduce((sum, e) => sum + (e.amount || 0), 0) || null;
+  const dates = paid.map((e) => e.date).sort();
+  return { due, from, to, mark, amount, state: mark || paid.length ? 'paid' : 'due', paidOn: mark?.on || dates.at(-1) || null };
 }
 
-// The bill to show now. States: late (due date passed, nothing recorded), due,
-// partial, paid, clear (nothing owed), open (billing period still running).
+// The bill to show now. States: late (due date passed, no payment), due, paid,
+// open (billing period still running).
 export function currentBill(card, entries, today) {
   if (!card.dueDay || !card.statementDay) return null;
   const previous = bill(card, entries, lastBefore(card.dueDay, today), today);
   if (previous.due >= card.created && previous.state === 'due') return { ...previous, state: 'late' };
   const next = bill(card, entries, nextOn(card.dueDay, today), today);
-  if (next.to >= today && !next.mark) {
-    return { ...next, state: 'open', paidOn: null, left: tracksBalance(card) ? Math.max(0, balance(card, entries, today)) : null };
+  return next.to >= today && !next.mark ? { ...next, state: 'open' } : next;
+}
+
+// Earlier versions could mark a bill as paid without a payment entry. Gives each
+// of those an entry, so every payment shows in Record. Returns only what changed.
+export function upgrade({ cards, entries }, makeId) {
+  const out = { cards: [], entries: [] };
+  const known = new Set(entries.map((e) => e.id));
+  for (const c of cards) {
+    if (!(c.paid || []).some((m) => !known.has(m.entryId))) continue;
+    out.cards.push({ ...c, paid: c.paid.map((m) => {
+      if (known.has(m.entryId)) return m;
+      const e = { id: makeId(), cardId: c.id, type: 'payment', amount: null, date: m.on, note: '', categoryId: null, at: 0 };
+      out.entries.push(e);
+      return { ...m, entryId: e.id };
+    }) });
   }
-  return next;
+  return out;
 }
 
 export function makeBackup({ cards, entries, categories }, when) {
@@ -163,8 +153,8 @@ export function readBackup(text) {
   const cardIds = new Set(cards.map((c) => c.id));
   const catIds = new Set(categories.map((c) => c.id));
   const entries = unique(list(b.entries, 'entries').map((e) => {
-    if (!e || !id(e.id) || !cardIds.has(e.cardId) || !Object.hasOwn(TYPES, e.type)
-      || !Number.isSafeInteger(e.amount) || e.amount <= 0 || !isDate(e.date) || !str(e.note, 120)
+    if (!e || !id(e.id) || !cardIds.has(e.cardId) || !TYPES.includes(e.type)
+      || !((e.amount === null && e.type === 'payment') || (Number.isSafeInteger(e.amount) && e.amount > 0)) || !isDate(e.date) || !str(e.note, 120)
       || !(e.categoryId === null || catIds.has(e.categoryId)) || !Number.isFinite(e.at)) bad('an entry is invalid');
     const { cardId, type, amount, date, note, categoryId, at } = e;
     return { id: e.id, cardId, type, amount, date, note, categoryId, at };
