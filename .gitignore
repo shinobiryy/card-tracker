@@ -1,0 +1,3 @@
+# Never publish personal backups
+card-tracker-*.json
+*.ics

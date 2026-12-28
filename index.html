@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Card Tracker</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Blocks the page from contacting any other site. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="apple-mobile-web-app-title" content="Cards">
+<meta name="theme-color" content="#3b1230">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main id="view" tabindex="-1"><noscript>This app needs JavaScript.</noscript></main>
+<nav id="tabs" aria-label="Main">
+  <button type="button" data-act="tab" data-id="cards">Cards</button>
+  <button type="button" data-act="tab" data-id="activity">Activity</button>
+  <button type="button" data-act="new-entry" class="add">Add</button>
+  <button type="button" data-act="tab" data-id="spending">Spending</button>
+  <button type="button" data-act="tab" data-id="settings">Settings</button>
+</nav>
+<dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="import-file" accept=".json,application/json" hidden>
+<script type="module" src="app.js"></script>
+</body>
+</html>
