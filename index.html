@@ -5,7 +5,7 @@
 <title>Card Tracker</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- Blocks the page from contacting any other site. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="apple-mobile-web-app-title" content="Cards">
 <meta name="theme-color" content="#3b1230">
 <link rel="manifest" href="manifest.json">
@@ -21,8 +21,10 @@
   <button type="button" data-act="tab" data-id="settings"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg>Settings</button>
 </nav>
 <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+<dialog id="scan" aria-labelledby="scan-title"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="import-file" accept=".json,application/json" hidden>
+<input type="file" id="photo-file" accept="image/*" hidden>
 <script type="module" src="app.js"></script>
 </body>
 </html>

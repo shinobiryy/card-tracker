@@ -8,7 +8,7 @@ export const isSample = (id) => String(id).startsWith('sample-');
 export function sampleData(today) {
   const cards = [];
   const entries = [];
-  const add = (key, name, last4, color, dueIn, payments = [], settled = false) => {
+  const add = (key, name, last4, color, dueIn, payments = [], balance = null, settled = false) => {
     const id = `sample-${key}`;
     const due = addDays(today, dueIn);
     const mine = payments.map(([daysAgo, amount, note], i) => ({
@@ -19,12 +19,13 @@ export function sampleData(today) {
       id, name, last4, color, opening: null, limit: null, apr: null,
       statementDay: Number(addDays(due, -20).slice(8)), dueDay: Number(due.slice(8)),
       created: dueIn < 0 ? addDays(today, -40) : today,
+      balance, photo: null,
       paid: settled ? [{ due, on: mine[0].date, entryId: mine[0].id }] : [],
     });
   };
-  add('late', 'Sample Shopping', '3310', 'coral', -3, [[35, 215000]]);
-  add('soon', 'Sample Visa', '4242', 'plum', 4, [[27, 864050, 'GCash'], [58, 720000]]);
-  add('paid', 'Sample Mastercard', '1881', 'cobalt', 9, [[2, 1532075, 'Bank transfer'], [31, 990000]], true);
+  add('late', 'Sample Shopping', '3310', 'coral', -3, [[35, 215000]], 348025);
+  add('soon', 'Sample Visa', '4242', 'plum', 4, [[27, 864050, 'GCash'], [58, 720000]], 1245000);
+  add('paid', 'Sample Mastercard', '1881', 'cobalt', 9, [[2, 1532075, 'Bank transfer'], [31, 990000]], null, true);
   add('due', 'Sample Cashback', '7005', 'forest', 16, [[18, 450000]]);
   add('open', 'Sample Gold', '1001', 'ochre', 25, [[8, 1200000]]);
   return { cards, entries };

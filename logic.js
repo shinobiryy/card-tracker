@@ -136,6 +136,8 @@ export function currentBill(card, entries, today) {
   if (!card.dueDay || !card.statementDay) return null;
   const previous = bill(card, entries, lastBefore(card.dueDay, today), today);
   if (previous.due >= card.created && previous.state === 'due') return { ...previous, state: 'late' };
+  // A late bill paid today stays on screen as paid, so a second tap cannot pay the next one.
+  if (previous.mark?.on === today) return previous;
   const next = bill(card, entries, nextOn(card.dueDay, today), today);
   return next.to >= today && !next.mark ? { ...next, state: 'open' } : next;
 }
@@ -188,7 +190,12 @@ export function readBackup(text) {
       if (!m || !isDate(m.due) || !isDate(m.on) || !(m.entryId === null || id(m.entryId))) bad('a paid bill is invalid');
       return { due: m.due, on: m.on, entryId: m.entryId };
     });
-    return { id: c.id, name, last4, opening, limit, apr, statementDay, dueDay, color, created, paid };
+    // Added later, so older backups do not have them.
+    const owed = c.balance ?? null;
+    const photo = c.photo ?? null;
+    if (owed !== null && !(Number.isSafeInteger(owed) && owed >= 0)) bad('a balance is invalid');
+    if (photo !== null && !(str(photo, 1500000) && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(photo))) bad('a card picture is invalid');
+    return { id: c.id, name, last4, opening, limit, apr, statementDay, dueDay, color, created, paid, balance: owed, photo };
   }), 'cards');
   const categories = unique(list(b.categories, 'categories').map((c) => {
     if (!c || !id(c.id) || !str(c.name, 40) || !c.name) bad('a category is invalid');

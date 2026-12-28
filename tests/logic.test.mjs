@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../logic.js';
+import { findCard, flatten, lieDown, mapper } from '../scan.js';
 import { sampleData } from '../sample.js';
 
-const card = { id: 'c1', name: 'Visa', last4: '1234', opening: 10000, limit: 500000, apr: 24, statementDay: 10, dueDay: 5, color: 'plum', created: '2026-01-01' };
+const card = { id: 'c1', name: 'Visa', last4: '1234', opening: 10000, limit: 500000, apr: 24, statementDay: 10, dueDay: 5, color: 'plum', created: '2026-01-01', balance: null, photo: null };
 let n = 0;
 const entry = (type, amount, date, extra = {}) => ({ id: `e${++n}`, cardId: 'c1', type, amount, date, note: '', categoryId: null, at: n, ...extra });
 
@@ -60,7 +61,8 @@ test('a late payment tied to one bill does not pay the next', () => {
   const e = entry('payment', 500, '2026-04-12');
   const c = { ...fresh, paid: [{ due: '2026-04-05', on: '2026-04-12', entryId: e.id }] };
   assert.equal(at(fresh, [], '2026-04-12').due, '2026-04-05');
-  const b = at(c, [e], '2026-04-12');
+  assert.deepEqual([at(c, [e], '2026-04-12').due, at(c, [e], '2026-04-12').state], ['2026-04-05', 'paid']); // same day
+  const b = at(c, [e], '2026-04-13');
   assert.deepEqual([b.due, b.state], ['2026-05-05', 'due']);
 });
 
@@ -82,7 +84,7 @@ test('upgrade gives old paid marks an entry, once', () => {
 });
 
 test('backup round trip and rejection', () => {
-  const data = { cards: [{ ...card, paid: [{ due: '2026-02-05', on: '2026-02-01', entryId: null }] }, { ...card, id: 'c2', opening: null, paid: [] }], categories: [{ id: 'food', name: 'Food' }], entries: [entry('purchase', 5000, '2026-02-01', { categoryId: 'food' }), entry('payment', null, '2026-02-02')] };
+  const data = { cards: [{ ...card, paid: [{ due: '2026-02-05', on: '2026-02-01', entryId: null }] }, { ...card, id: 'c2', opening: null, paid: [], balance: 125000, photo: 'data:image/jpeg;base64,AAAA' }], categories: [{ id: 'food', name: 'Food' }], entries: [entry('purchase', 5000, '2026-02-01', { categoryId: 'food' }), entry('payment', null, '2026-02-02')] };
   const good = L.makeBackup(data, '2026-02-02T00:00:00.000Z');
   const { exportedAt, ...back } = L.readBackup(JSON.stringify(good));
   assert.deepEqual(back, data);
@@ -92,6 +94,9 @@ test('backup round trip and rejection', () => {
   delete old.cards[0].paid; // made by the first version of the app
   assert.deepEqual(L.readBackup(JSON.stringify(old)).cards[0].paid, []);
   assert.throws(broken((c) => { c.cards[0].paid[0].on = 'x'; }));
+  assert.throws(broken((c) => { c.cards[1].photo = 'data:image/jpeg;base64,AA" onerror="x'; }));
+  assert.throws(broken((c) => { c.cards[1].photo = 'https://example.com/a.jpg'; }));
+  assert.throws(broken((c) => { c.cards[1].balance = -1; }));
   assert.throws(() => L.readBackup('nope'));
   assert.throws(() => L.readBackup('null'));
   assert.throws(broken((c) => { c.app = 'x'; }));
@@ -143,4 +148,39 @@ test('bank suggestions', () => {
   for (const [k, v] of Object.entries(first)) assert.equal(L.suggestBanks(k)[0], v, k);
   assert.deepEqual(L.suggestBanks('s'), ['Salmon', 'Security Bank']);
   for (const k of ['', '  ', 'BDO', 'xyz', 'my wallet', 'BDO Gold', 'citi', 'hsbc']) assert.deepEqual(L.suggestBanks(k), [], k);
+});
+
+// A made-up photo: a card with four colored quarters on a noisy table.
+function photo(quad, w = 240, h = 180, table = 200) {
+  const round = (u, v) => { // corners like a real card's
+    const x = Math.min(u, 1 - u) * 85.6; const y = Math.min(v, 1 - v) * 54;
+    return x < 3.2 && y < 3.2 && Math.hypot(3.2 - x, 3.2 - y) > 3.2;
+  };
+  const img = { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+  for (let i = 0; i < w * h; i++) { const n = table + ((i * 7919) % 13); img.data.set([n, n, n - 10, 255], i * 4); }
+  const map = mapper(quad);
+  const colors = [[180, 20, 20], [20, 140, 40], [20, 40, 170], [120, 90, 10]];
+  for (let v = 0; v < 1; v += 0.002) for (let u = 0; u < 1; u += 0.002) {
+    if (round(u, v)) continue;
+    const p = map(u, v);
+    img.data.set(colors[(v > 0.5 ? 2 : 0) + (u > 0.5 ? 1 : 0)], ((p.y | 0) * w + (p.x | 0)) * 4);
+  }
+  return img;
+}
+const pt = (x, y) => ({ x, y });
+
+test('scan finds a tilted card and flattens it', () => {
+  const real = [pt(40, 45), pt(205, 32), pt(214, 138), pt(33, 146)];
+  const img = photo(real);
+  const q = findCard(img);
+  q.forEach((p, i) => assert(Math.hypot(p.x - real[i].x, p.y - real[i].y) < 2, `corner ${i}: ${p.x},${p.y}`));
+  const out = flatten(img, q, { width: 80, height: 50, data: new Uint8ClampedArray(80 * 50 * 4) });
+  const at = (x, y) => [...out.data.slice((y * 80 + x) * 4, (y * 80 + x) * 4 + 3)];
+  assert.deepEqual([at(10, 8), at(70, 8), at(10, 42), at(70, 42)], [[180, 20, 20], [20, 140, 40], [20, 40, 170], [120, 90, 10]]);
+});
+
+test('scan gives up on an empty table and lays an upright card down', () => {
+  assert.equal(findCard(photo([pt(5, 5), pt(9, 5), pt(9, 8), pt(5, 8)])), null);
+  const up = [pt(0, 0), pt(50, 0), pt(50, 80), pt(0, 80)];
+  assert.deepEqual(lieDown(up), [pt(0, 80), pt(0, 0), pt(50, 0), pt(50, 80)]);
 });

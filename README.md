@@ -36,10 +36,14 @@ Back up before you remove the app from the Home Screen, since removing it can de
 - Sample cards are temporary. Remove them or bring them back in **Settings**. They are left out of backups.
 - A dot on **Settings** means it is time to back up.
 
+## Card pictures
+
+**Scan card** flattens a photo into the card design, on the phone only. Rub over the card number before saving it: pictures are included in backup files, which are not encrypted.
+
 ## How bills work
 
 - **Billing day** is the day a bill closes. **Due day** is when it must be paid. The billing dates shown run from the day after one bill closes to the day the next one does.
-- **Mark as paid** covers that one bill. The next bill starts unpaid. The amount is optional.
+- **Mark as paid** covers that one bill and records today's date. If the card has a balance, it becomes the amount paid and is cleared. Tap the payment to change its date or amount.
 - A bill is late if its due date passed with no payment recorded.
 - Amounts are in Philippine pesos.
 

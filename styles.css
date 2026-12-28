@@ -138,6 +138,26 @@ fieldset span { display: grid; place-items: center; min-height: 44px; padding: 0
 .swatches input:checked + span { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--ink); }
 fieldset input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 3px; }
 
+.photo.plastic { padding: 14px; background: #333; overflow: hidden; }
+.photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.photo .row { justify-content: flex-end; }
+.photo.plastic::before { background: linear-gradient(118deg, rgb(255 255 255 / .14), transparent 34%); }
+.photo .pill { background: rgb(0 0 0 / .62); }
+.photo .pill.late { background: #fff; }
+.photo .pill.paid { background: #e2f3e9; }
+dd .link { padding: 0; min-height: 0; }
+#photo { margin-bottom: 14px; }
+#photo img { display: block; width: 100%; max-width: 300px; margin: auto; border-radius: 14px; }
+.scan { width: 100%; min-height: 60px; border-style: dashed; border-radius: 18px; }
+.scan small { display: block; font-size: 13px; font-weight: 400; color: var(--quiet); }
+.pictured .swatches { display: none; }
+input.amount.small { height: 46px; font-size: 18px; }
+#scan { margin: 0 auto; height: 100dvh; max-height: 100dvh; border-radius: 0; padding-top: calc(18px + env(safe-area-inset-top, 0px)); overscroll-behavior: none; }
+.frame { position: relative; width: fit-content; max-width: 100%; margin: 14px auto; line-height: 0; }
+.frame canvas { display: block; max-width: 100%; max-height: calc(100dvh - 290px); touch-action: none; border-radius: 12px; }
+.frame svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; overflow: visible; }
+.frame polygon { fill: rgb(255 255 255 / .16); stroke: #fff; stroke-width: 3; vector-effect: non-scaling-stroke; }
+.frame circle { fill: rgb(194 55 26 / .22); stroke: #ff6b45; stroke-width: 3; vector-effect: non-scaling-stroke; }
 #banks { display: flex; flex-wrap: wrap; gap: 8px; }
 #banks:not(:empty) { margin: -4px 0 14px; }
 .error { color: var(--accent); font-weight: 600; min-height: 1.5em; margin: 0; }

@@ -1,6 +1,7 @@
 import * as L from './logic.js';
 import { loadAll, write } from './db.js';
 import { isSample, sampleData } from './sample.js'; // sample
+import { scanCard } from './scan.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const view = $('#view');
@@ -17,6 +18,7 @@ const isIPhone = /iPhone|iPad|iPod/.test(navigator.userAgent);
 let data = { cards: [], entries: [], categories: [], meta: {} };
 let ui = { tab: 'manage', active: null, open: false };
 let persisted = null;
+let busy = false; // a save is running
 let submit = null; // handler for the open sheet
 
 // ---------- formatting ----------
@@ -65,8 +67,11 @@ const installNote = () => (isIPhone && !standalone ? `<p class="notice"><b>Add t
 
 function plastic(c) {
   const b = billOf(c);
-  return `<button type="button" class="plastic ${c.color}" data-act="card" data-id="${c.id}">
-    <span class="row"><b>${esc(c.name)}</b><span class="pill ${b?.state || ''}">${statusText(b)}</span></span>
+  const pill = `<span class="pill ${b?.state || ''}">${statusText(b)}</span>`;
+  const open = `<button type="button" data-act="card" data-id="${c.id}"`;
+  if (c.photo) return `${open} class="plastic photo" aria-label="${esc(c.name)}, ${statusText(b)}"><img src="${c.photo}" alt="" draggable="false"><span class="row">${pill}</span></button>`;
+  return `${open} class="plastic ${c.color}">
+    <span class="row"><b>${esc(c.name)}</b>${pill}</span>
     <span class="chip"></span><span>${digits(c)}&nbsp;</span></button>`;
 }
 
@@ -89,12 +94,13 @@ function panelHtml(c) {
   const links = `<p class="links">${b ? '<button type="button" class="link" data-act="calendar">Remind me</button>' : ''}<button type="button" class="link" data-act="edit-card">Edit card</button></p>`;
   const back = `<button type="button" class="sr" data-act="shut">Back to all cards</button>${data.meta.knowsPull ? '' : '<p class="quiet hint">Pull the card down or double tap it to go back</p>'}`;
   if (!b) return `<p>Add this card's billing day and due day to see its bills.</p>${links}${back}`;
-  const rows = [['Due date', `${shortDate(b.due)}<small class="${b.state === 'late' ? 'late' : ''}">${b.state === 'paid' ? `Paid ${shortDate(b.paidOn)}` : dueWhen(b)}</small>`],
+  const rows = [...(c.photo ? [['Card', `${esc(c.name)} ${digits(c)}`]] : []),
+    ['Due date', `${shortDate(b.due)}${b.state === 'paid' ? '' : `<small class="${b.state === 'late' ? 'late' : ''}">${dueWhen(b)}</small>`}`],
     ['Billing dates', `${shortDate(b.from)} to ${shortDate(b.to)}${b.state === 'open' ? '<small>Still running</small>' : ''}`]];
+  rows.push(['Balance', `<button type="button" class="link" data-act="balance">${c.balance === null || c.balance === undefined ? 'Add' : money(c.balance)}</button>`]);
   if (b.state === 'paid' && b.amount) rows.push(['Amount paid', money(b.amount)]);
-  const main = b.state === 'late' || b.state === 'due' ? '<button type="button" class="btn primary wide" data-act="mark-paid">Mark as paid</button>'
-    : b.state === 'paid' ? `<p class="paid"><b>✓ This bill is paid</b>${b.mark ? '<button type="button" class="link" data-act="unmark">Undo</button>' : ''}</p>`
-      : `<p class="quiet center">This bill is not out yet. It closes ${shortDate(b.to)}.</p>`;
+  const main = b.state === 'paid' ? `<p class="paid"><b>✓ Paid ${shortDate(b.paidOn)}</b>${b.mark ? '<button type="button" class="link" data-act="unmark">Undo</button>' : ''}</p>`
+    : '<button type="button" class="btn primary wide" data-act="mark-paid">Mark as paid</button>';
   const past = payments().filter((e) => e.cardId === c.id).sort(newest).slice(0, 24);
   return `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${main}${links}${back}
     ${past.length ? `<h3>Payments</h3>${past.map(paymentRow).join('')}` : ''}`;
@@ -355,13 +361,32 @@ function openSheet(title, body, onSubmit, { action = 'Save', remove = '' } = {})
 const field = (id, label, attrs, hint = '') => `<label for="${id}">${label}<input id="${id}" name="${id}" autocomplete="off" ${attrs}>${hint ? `<small>${hint}</small>` : ''}</label>`;
 const amountValue = (cents) => (cents === null ? '' : L.typeAmount((cents / 100).toFixed(2)));
 
+let draftPhoto = null; // the picture in the open card form
+function showPhoto() {
+  $('#photo').innerHTML = draftPhoto ? `<img src="${draftPhoto}" alt="Card picture"><p class="links"><button type="button" class="link" data-act="scan">Scan again</button><button type="button" class="link" data-act="photo-remove">Remove picture</button></p>`
+    : '<button type="button" class="btn scan" data-act="scan">Scan card<small>Optional. Uses a photo as the card design.</small></button>';
+  $('#photo').parentElement.classList.toggle('pictured', Boolean(draftPhoto));
+}
+async function scanPhoto(file) {
+  try {
+    const picture = await scanCard(file, $('#scan'));
+    if (!picture) return;
+    draftPhoto = picture;
+    showPhoto();
+  } catch (err) {
+    console.error(err);
+    $('.error', sheet).textContent = 'Could not read that picture. Try another one.';
+  }
+}
+
 function cardSheet(card) {
   const c = card || { name: '', last4: '', statementDay: null, dueDay: null, color: L.COLORS[data.cards.length % L.COLORS.length] };
-  openSheet(card ? 'Edit card' : 'Add a card', `
+  draftPhoto = c.photo || null;
+  openSheet(card ? 'Edit card' : 'Add a card', `<div id="photo"></div>
     ${field('name', 'Bank or card name', `maxlength="60" autocorrect="off" spellcheck="false" value="${esc(c.name)}"`)}<div id="banks" role="group" aria-label="Suggested banks"></div>
     <div class="two">${field('statementDay', 'Billing day', `class="day" inputmode="numeric" value="${c.statementDay ?? ''}"`, 'Day the bill closes, 1 to 31')}
     ${field('dueDay', 'Due day', `class="day" inputmode="numeric" value="${c.dueDay ?? ''}"`, 'Day payment is due, 1 to 31')}
-    </div>${field('last4', 'Last 4 digits', `inputmode="numeric" maxlength="4" value="${esc(c.last4)}"`, 'Optional')}
+    </div>${card ? '' : field('balance', 'Balance', `class="amount small" inputmode="decimal" placeholder="₱0.00"`, 'Optional. What you owe now.')}${field('last4', 'Last 4 digits', `inputmode="numeric" maxlength="4" value="${esc(c.last4)}"`, 'Optional')}
     <fieldset class="swatches"><legend>Color</legend>${L.COLORS.map((k) => `<label><input type="radio" name="color" value="${k}" ${k === c.color ? 'checked' : ''}><span class="${k}">${k}</span></label>`).join('')}</fieldset>`,
   async (f) => {
     const text = (k) => f.get(k).trim();
@@ -371,11 +396,15 @@ function cardSheet(card) {
     if (!name) return 'Give the card a name.';
     if (![statementDay, dueDay].every((n) => n >= 1 && n <= 31)) return 'Enter the billing day and due day, each from 1 to 31.';
     if (last4 && !/^\d{4}$/.test(last4)) return 'Enter exactly 4 digits, or leave it empty.';
-    const saved = { opening: null, limit: null, apr: null, created: today(), paid: [], ...card, id: card?.id || newId(), name, last4, statementDay, dueDay, color: f.get('color') };
+    const owed = card || !text('balance') ? null : L.parseMoney(text('balance'));
+    if (!card && text('balance') && owed === null) return 'Enter the balance as an amount, such as 1500.00.';
+    const saved = { opening: null, limit: null, apr: null, created: today(), paid: [], balance: null, ...card, id: card?.id || newId(), name, last4, statementDay, dueDay, color: f.get('color'), photo: draftPhoto };
+    if (!card) saved.balance = owed;
     ui.active = saved.id;
     if (!card) ui.tab = 'manage';
     return save({ put: { cards: [saved] } }, card ? 'Card updated' : 'Card added');
   }, { remove: card ? 'delete-card' : '' });
+  showPhoto();
   sheet.dataset.id = card?.id || '';
 }
 
@@ -384,6 +413,8 @@ function cardSheet(card) {
 function relink(entryId, entry) {
   return data.cards.filter((c) => (c.paid || []).some((m) => m.entryId === entryId)).map((c) => ({
     ...c,
+    // Without its payment, the bill is owed again.
+    balance: entry ? c.balance : c.balance ?? data.entries.find((e) => e.id === entryId)?.amount ?? null,
     paid: c.paid.flatMap((m) => {
       if (m.entryId !== entryId) return [m];
       return entry ? [{ ...m, on: entry.date }] : [];
@@ -391,28 +422,44 @@ function relink(entryId, entry) {
   }));
 }
 
-// Marks the open card's bill as paid, or edits one of its payments.
-function paymentSheet(entry) {
-  const card = cardOf(entry?.cardId || ui.active);
+// One tap: records today's date and the balance, which is then cleared.
+async function payNow() {
+  if (busy) return; // a double tap must not record two payments
+  busy = true;
+  const card = cardOf(ui.active);
   const b = billOf(card);
-  const e = entry || { amount: null, date: today(), note: '' };
-  openSheet(entry ? 'Edit payment' : 'Mark as paid', `<p>${esc(card.name)}${entry ? '' : `, due ${shortDate(b.due)}`}</p>
-    ${field('amount', 'Amount paid', `class="amount" inputmode="decimal" placeholder="₱0.00" value="${amountValue(e.amount)}"`, 'Optional')}
-    ${field('date', 'Date paid', `type="date" max="${today()}" value="${e.date}"`)}
-    ${field('note', 'Note', `maxlength="120" value="${esc(e.note)}"`, 'Optional')}`, (f) => {
+  const e = { id: newId(), cardId: card.id, type: 'payment', amount: card.balance || null, date: today(), note: '', categoryId: null, at: Date.now() };
+  const paid = { ...card, balance: null, paid: [...(card.paid || []), { due: b.due, on: e.date, entryId: e.id }] };
+  await save({ put: { entries: [e], cards: [paid] } }, `Bill due ${shortDate(b.due)} paid`, () => save({ put: { cards: [card] }, del: { entries: [e.id] } }, 'Marked as not paid'));
+  busy = false;
+}
+
+function balanceSheet() {
+  const card = cardOf(ui.active);
+  openSheet('Balance', `<p>${esc(card.name)}</p>${field('amount', 'What you owe now', `class="amount" inputmode="decimal" placeholder="₱0.00" value="${amountValue(card.balance ?? null)}"`, 'Leave empty to clear it')}`, (f) => {
+    const text = f.get('amount').trim();
+    const balance = text ? L.parseMoney(text) : null;
+    if (text && balance === null) return 'Enter an amount, such as 1500.00.';
+    return save({ put: { cards: [{ ...card, balance }] } }, 'Balance updated');
+  });
+  $('#amount').focus();
+}
+
+function paymentSheet(entry) {
+  openSheet('Edit payment', `<p>${esc(cardOf(entry.cardId).name)}</p>
+    ${field('amount', 'Amount paid', `class="amount" inputmode="decimal" placeholder="₱0.00" value="${amountValue(entry.amount)}"`, 'Optional')}
+    ${field('date', 'Date paid', `type="date" max="${today()}" value="${entry.date}"`)}
+    ${field('note', 'Note', `maxlength="120" value="${esc(entry.note)}"`, 'Optional')}`, (f) => {
     const text = f.get('amount').trim();
     const amount = text ? L.parseMoney(text) : null;
     const date = f.get('date');
     if (text && !(amount > 0)) return 'Enter an amount above zero, such as 1500.00, or leave it empty.';
     if (!L.isDate(date)) return 'Pick a date.';
     if (date > today()) return 'The date cannot be in the future.';
-    const saved = { type: 'payment', categoryId: null, at: Date.now(), ...entry, id: entry?.id || newId(), cardId: card.id, amount, date, note: f.get('note').trim() };
-    if (entry) return save({ put: { entries: [saved], cards: relink(entry.id, saved) } }, 'Payment updated');
-    const marked = { ...card, paid: [...(card.paid || []), { due: b.due, on: date, entryId: saved.id }] };
-    return save({ put: { entries: [saved], cards: [marked] } }, `Bill due ${shortDate(b.due)} is paid`,
-      () => save({ put: { cards: [card] }, del: { entries: [saved.id] } }, 'Marked as not paid'));
-  }, { action: entry ? 'Save' : 'Mark as paid', remove: entry ? 'delete-entry' : '' });
-  sheet.dataset.id = entry?.id || '';
+    const saved = { ...entry, amount, date, note: f.get('note').trim() };
+    return save({ put: { entries: [saved], cards: relink(entry.id, saved) } }, 'Payment updated');
+  }, { remove: 'delete-entry' });
+  sheet.dataset.id = entry.id;
 }
 
 // Adds commas as an amount is typed and keeps the cursor beside the same digit.
@@ -519,12 +566,15 @@ const actions = {
   tab: (id) => go({ tab: id }),
   card: tapCard,
   shut: shutCard,
-  'mark-paid': () => paymentSheet(),
+  'mark-paid': payNow,
+  balance: balanceSheet,
+  scan: () => { $('#photo-file').value = ''; $('#photo-file').click(); },
+  'photo-remove': () => { draftPhoto = null; showPhoto(); },
   unmark: () => {
     const c = cardOf(ui.active);
     const { mark } = billOf(c);
     const entry = data.entries.find((e) => e.id === mark.entryId);
-    save({ put: { cards: [{ ...c, paid: c.paid.filter((m) => m !== mark) }] }, del: { entries: entry ? [entry.id] : [] } }, 'Marked as not paid. Its payment was removed.',
+    save({ put: { cards: [{ ...c, balance: c.balance ?? entry?.amount ?? null, paid: c.paid.filter((m) => m !== mark) }] }, del: { entries: entry ? [entry.id] : [] } }, 'Marked as not paid. Its payment was removed.',
       () => save({ put: { cards: [c], entries: entry ? [entry] : [] } }, 'Marked as paid'));
   },
   close: () => sheet.close(),
@@ -557,7 +607,6 @@ document.addEventListener('click', (ev) => {
   const el = ev.target.closest('[data-act]');
   if (el) actions[el.dataset.act](el.dataset.id, el);
 });
-let busy = false;
 sheet.addEventListener('submit', async (ev) => {
   ev.preventDefault();
   if (busy) return; // a double tap must not save twice
@@ -568,6 +617,7 @@ sheet.addEventListener('submit', async (ev) => {
     else $('.error', sheet).textContent = result || 'Could not save. Try again.';
   } finally { busy = false; }
 });
+$('#photo-file').addEventListener('change', (ev) => { if (ev.target.files[0]) scanPhoto(ev.target.files[0]); });
 $('#import-file').addEventListener('change', (ev) => { if (ev.target.files[0]) importBackup(ev.target.files[0]); });
 // Coming back to the app: the date may have changed, or another tab saved something.
 document.addEventListener('visibilitychange', async () => {
