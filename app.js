@@ -77,15 +77,16 @@ function plastic(c) {
     <span class="chip"></span><span class="row foot"><span>${esc(holder())}</span><span>${digits(c)}&nbsp;</span></span><i class="shade"></i></button>`;
 }
 
-const menuHint = () => `<button type="button" class="btn sr" data-act="menu">Options</button>${data.meta.knowsMenu ? '' : '<p class="swipehint">Swipe right for options</p>'}`;
+// For keyboards and screen readers, which cannot swipe.
+const menuButton = '<button type="button" class="btn sr" data-act="menu">Options</button>';
 function manageView() {
   if (!data.cards.length) {
     return `<section class="body empty"><h1>No cards yet</h1>${installNote()}<p>To add one, you need its name, billing day and due day.</p>
-      <p><button type="button" class="btn primary" data-act="new-card">Add card</button></p>${menuHint()}</section>`;
+      <p><button type="button" class="btn primary" data-act="new-card">Add card</button></p>${menuButton}</section>`;
   }
   return `<h1 class="sr">Manage</h1><section class="manage"><div class="wallet" id="wallet">${sortedCards().map(plastic).join('')}</div>
     <div id="tools" inert><button type="button" class="btn" data-act="tool-edit">Edit card</button><button type="button" class="btn" data-act="tool-remind">Set reminder</button></div>
-    <div id="panel"></div><div id="drawer"></div>${menuHint()}</section>`;
+    <div id="panel"></div><div id="drawer"></div>${menuButton}</section>`;
 }
 
 const paymentRow = (e) => `<button type="button" class="entry" data-act="edit-entry" data-id="${e.id}">
@@ -96,17 +97,38 @@ function panelHtml(c) {
   const back = `<button type="button" class="sr" data-act="shut">Back to all cards</button>${data.meta.knowsPull ? '' : '<p class="quiet hint">Tap the card for options. Pull down anywhere to go back.</p>'}`;
   if (!b) return `<p>This card needs a billing day and a due day. Tap the card, then Edit card.</p>${back}`;
   const paid = b.state === 'paid';
-  const idle = b.state === 'idle';
-  const change = (text) => (b.entryId ? `<button type="button" class="link" data-act="edit-entry" data-id="${b.entryId}">${text}</button>` : text);
-  const rows = [...(pictureOf(c) ? [['Card', `${esc(c.name)} ${digits(c)}`]] : []),
-    ['Due date', `${shortDate(b.due)}${paid || idle ? '' : `<small class="${b.state === 'late' ? 'late' : ''}">${dueWhen(b)}</small>`}`],
-    ['Billing dates', `${shortDate(b.from)} to ${shortDate(b.to)}${b.state === 'open' || idle ? '<small>Still running</small>' : ''}`],
-    ['Balance', `<button type="button" class="link" data-act="balance">${c.balance === null || c.balance === undefined ? 'Add' : money(c.balance)}</button>`],
-    ['Amount paid', paid ? change(b.amount ? money(b.amount) : 'Add') : `<span class="quiet">${idle ? 'Nothing to pay' : 'Not paid yet'}</span>`],
-    ...(paid ? [['Date paid', change(shortDate(b.paidOn))]] : [])];
-  const main = paid ? `<p class="paid"><b>✓ Paid</b>${b.mark ? '<button type="button" class="link" data-act="unmark">Undo</button>' : ''}</p>`
-    : idle ? '' : '<button type="button" class="btn primary wide" data-act="mark-paid">Mark as paid</button>';
-  return `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${main}${back}`;
+  const link = (act, id, text) => `<button type="button" class="link" data-act="${act}" data-id="${id}">${text}</button>`;
+  const change = (text) => (b.entryId ? link('edit-entry', b.entryId, text) : text);
+  // First what is owed or was paid, and when. Then the one thing to do about it. Then the facts.
+  let top;
+  let rows;
+  if (paid) {
+    top = `<div class="row"><span class="label good">✓ Paid</span>${b.mark ? link('unmark', '', 'Undo') : ''}</div>
+      <p class="big">${b.amount ? money(b.amount) : 'Amount not added'}</p>
+      <p class="row when"><span>For the bill due <b>${shortDate(b.due)}</b></span></p>`;
+    rows = [['Amount paid', change(b.amount ? money(b.amount) : 'Add')], ['Date paid', change(shortDate(b.paidOn))],
+      ['Billing dates', period(b)], ['Balance', link('balance', '', 'Add')]];
+  } else {
+    const idle = b.state === 'idle';
+    const days = L.daysBetween(today(), b.due);
+    const tone = days < 0 ? 'late' : days <= 5 ? 'soon' : '';
+    top = `<div class="row"><span class="label">Balance</span>${idle ? '' : link('balance', '', 'Edit')}</div>
+      <p class="big">${money(c.balance || 0)}</p>
+      <p class="row when">${idle ? `<span>Next billing <b>${shortDate(b.to)}</b></span><span class="tag">Nothing to pay</span>`
+    : `<span>Due <b>${shortDate(b.due)}</b></span><span class="tag ${tone}">${dueWhen(b)}</span>`}</p>`;
+    rows = [['Billing dates', period(b)], ...(idle ? [['Due date', shortDate(b.due)]] : []), ['Amount paid', money(0)]];
+  }
+  if (pictureOf(c)) rows.push(['Card', `${esc(c.name)}${c.last4 ? `<small>${digits(c)}</small>` : ''}`]);
+  const main = { paid: '', idle: '<button type="button" class="btn wide" data-act="balance">Add balance</button>' }[b.state]
+    ?? '<button type="button" class="btn primary wide" data-act="mark-paid">Mark as paid</button>';
+  return `<section class="sum">${top}</section>${main}<dl>${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>${back}`;
+}
+
+// "Nov 30 – Dec 29, 2026". The year shows twice only when it changes in between.
+function period(b) {
+  const from = b.from.slice(0, 4) === b.to.slice(0, 4) ? shortDate(b.from).replace(/, \d+$/, '') : shortDate(b.from);
+  const left = L.daysBetween(today(), b.to);
+  return `${from} – ${shortDate(b.to)}${left < 0 ? '' : `<small>Closes ${left === 0 ? 'today' : left === 1 ? 'tomorrow' : `in ${left} days`}</small>`}`;
 }
 
 // Past payments stay hidden behind a bar at the bottom until it is tapped.
@@ -125,18 +147,38 @@ function setDrawer(up) {
 
 // ---------- 3D card stack ----------
 // "pos" says which card is in front: 1.5 is halfway between the second and third.
-// It follows the finger directly. On release, the whole remaining movement is
-// worked out once and handed to the phone's graphics system to play, so it stays
-// smooth even when the app is busy.
-const STEP = 110; // how far to swipe per card
-const ABOVE = 38; // how much of each card behind stays visible
-const BELOW = 58; // the same for cards still to come
+// Each card follows it with its own small delay, so the stack moves like separate
+// cards and not one block. On release, every card's whole movement is worked out
+// once and handed to the phone's graphics system, so it stays smooth.
+const STEP = 150; // how far to swipe per card
 const OPEN_TOP = 12;
 const flat = matchMedia('(prefers-reduced-motion: reduce)');
 let stack = null; // the cards on screen and their sizes, measured once
 let pos = 0;
 let frame = 0;
 let run = null; // the movement being played: { path, start, moves }
+
+// A smooth curve through evenly spaced points, so nothing changes speed abruptly.
+function curve(first, ys) {
+  const step = ys.slice(1).map((y, i) => y - ys[i]);
+  const slope = ys.map((_, i) => {
+    const [a, b] = [step[i - 1] ?? 0, step[i] ?? 0];
+    return a * b > 0 ? (2 * a * b) / (a + b) : 0;
+  });
+  return (x) => {
+    const at = Math.max(0, Math.min(ys.length - 1, x - first));
+    const i = Math.min(ys.length - 2, Math.floor(at));
+    const t = at - i;
+    const u = 1 - t;
+    return ys[i] * u * u * (1 + 2 * t) + slope[i] * t * u * u + ys[i + 1] * t * t * (3 - 2 * t) - slope[i + 1] * t * t * u;
+  };
+}
+// By distance from the front: -4 to -1 lie behind, 1 to 4 are still to come.
+const BEHIND = [0, 38, 72, 100, 114]; // how far each card behind peeks out
+const AHEAD = 58; // the same for cards still to come
+const tiltAt = curve(-4, [6, 6, 6, 6, 0, -26, -26, -26, -26]);
+const scaleAt = curve(-4, [0.76, 0.82, 0.88, 0.94, 1, 0.95, 0.95, 0.95, 0.95]);
+const darkAt = curve(-4, [0.54, 0.54, 0.36, 0.18, 0, 0, 0, 0, 0]);
 
 function setPose(item, y, tilt, scale, opacity, dark = 0) {
   const look = poseStyle(y, tilt, scale, opacity, dark);
@@ -147,28 +189,32 @@ function setPose(item, y, tilt, scale, opacity, dark = 0) {
 const poseStyle = (y, tilt, scale, opacity, dark) => ({
   transform: `perspective(900px) translate3d(0,${y.toFixed(2)}px,0) rotateX(${flat.matches ? 0 : tilt.toFixed(2)}deg) scale(${scale.toFixed(4)})`,
   opacity: Math.max(0, Math.min(1, opacity)),
-  dark,
+  dark: +dark.toFixed(3),
 });
 
-// Where every card belongs when "at" is in front.
-function layout(where) {
-  const { items, h, room } = stack;
-  const last = items.length - 1;
-  const at = Math.max(0, Math.min(last, where));
+// Where the front card sits so the whole visible stack is centered on the screen.
+function centered(index, count, h, room) {
+  const above = BEHIND[Math.min(index, 3)];
+  const ahead = Math.min(count - 1 - index, 3);
+  if (!ahead) return Math.max(OPEN_TOP + above, (room - h + above) / 2);
+  // The lowest card leans back, which draws it shorter and a little higher.
+  const lean = (26 * Math.PI) / 180;
+  const shrink = 900 / (900 + h * 0.95 * Math.sin(lean));
+  const reach = h + 14 + (ahead - 1) * AHEAD + h * 0.95 * Math.cos(lean);
+  return Math.max(OPEN_TOP + above, (room + above - reach * shrink) / (1 + shrink));
+}
+
+// Where card i belongs when "where" is in front.
+function layout(i, where) {
+  const { items, topAt, dropAt } = stack;
+  const at = Math.max(0, Math.min(items.length - 1, where));
   const over = where - at; // pulled past the first or last card
-  // Centers the whole visible stack in the space above the bottom bar.
-  const above = Math.min(at, 3) * ABOVE;
-  const below = Math.min(last - at, 3) * BELOW;
-  const top = Math.max(OPEN_TOP + above, (room - h + above - below) / 2) - over * STEP;
-  return items.map((_, i) => {
-    const d = i - at;
-    if (d <= 0) { // already swiped past: slides back behind the front card
-      const back = Math.min(-d, 4);
-      return [top - back * ABOVE, Math.min(back, 1) * 6, 1 - back * 0.06, 4 + d, Math.min(back, 3) * 0.18];
-    }
-    const near = Math.min(d, 1); // still to come: lies tilted below, rising as you swipe up
-    return [top + near * (h + 14) + Math.max(0, d - 1) * BELOW, near * -26, 1 - near * 0.05, 4 - d, 0];
-  });
+  const d = i - at;
+  return [topAt(at) - over * STEP + dropAt(d), tiltAt(d), scaleAt(d), 4 - Math.abs(d), darkAt(d)];
+}
+function place(at) {
+  pos = at;
+  for (const item of stack.items) item.at = at;
 }
 
 function pose() {
@@ -184,7 +230,7 @@ function pose() {
     });
     return;
   }
-  layout(pos).forEach((look, i) => setPose(items[i], ...look));
+  items.forEach((item, i) => setPose(item, ...layout(i, item.at)));
   setFront(items[Math.max(0, Math.min(items.length - 1, Math.round(pos)))]);
 }
 function setFront(item) {
@@ -195,42 +241,76 @@ function setFront(item) {
   ui.active = item.id;
 }
 
+// While swiping, the front card stays with the finger and the others trail it.
+let last = 0;
+function follow(now) {
+  const passed = Math.min(50, now - last);
+  last = now;
+  let moving = false;
+  stack.items.forEach((item, i) => {
+    const lag = flat.matches ? 0 : Math.min(3, Math.abs(i - pos)) * 24;
+    item.at += (pos - item.at) * (lag < 1 ? 1 : 1 - Math.exp(-passed / lag));
+    if (Math.abs(pos - item.at) > 0.0005) moving = true; else item.at = pos;
+  });
+  pose();
+  if (moving) frame = requestAnimationFrame(follow);
+}
+function followTo(at) {
+  pos = at;
+  if (frame) return;
+  last = performance.now() - 8;
+  frame = requestAnimationFrame(follow);
+}
+
 // Stops the movement where it is now. Returns its speed in cards per second.
 function halt() {
   cancelAnimationFrame(frame);
   frame = 0;
   if (!run) return 0;
-  const { path, start, moves } = run;
+  const { paths, start, moves, lead } = run;
   run = null;
-  const t = Math.min(path.length - 1, ((performance.now() - start) / 1000) * 60);
-  const i = Math.min(path.length - 2, Math.floor(t));
-  pos = path[i] + (path[i + 1] - path[i]) * (t - i);
+  const end = paths[0].length - 1;
+  const t = Math.min(end, ((performance.now() - start) / 1000) * 60);
+  const i = Math.min(end - 1, Math.floor(t));
+  stack.items.forEach((item, k) => { item.at = paths[k][i] + (paths[k][i + 1] - paths[k][i]) * (t - i); });
+  pos = stack.items[lead].at;
   for (const m of moves) m.cancel();
-  return t >= path.length - 1 ? 0 : (path[i + 1] - path[i]) * 60;
+  return t >= end ? 0 : (paths[lead][i + 1] - paths[lead][i]) * 60;
 }
 
 function moveTo(index, speed = halt()) {
   halt();
-  const goal = Math.max(0, Math.min(stack.items.length - 1, index));
-  // A spring that settles without bouncing, sampled 60 times a second.
-  const path = [pos];
-  let p = pos;
-  let v = speed;
-  while (path.length < 90 && (Math.abs(p - goal) > 0.002 || Math.abs(v) > 0.05)) {
-    for (let k = 0; k < 5; k++) { v += (-190 * (p - goal) - 27 * v) / 300; p += v / 300; }
-    path.push(p);
+  const { items } = stack;
+  const goal = Math.max(0, Math.min(items.length - 1, index));
+  // Springs with a slight, soft overshoot, sampled 60 times a second. Long moves
+  // use a gentler spring, and cards further from the front a slower one.
+  const pull = 11.5 - Math.min(3, Math.abs(goal - pos)) * 1.1;
+  const state = items.map((item, i) => {
+    const w = pull * (1 - Math.min(3, Math.abs(i - goal)) * 0.07);
+    return { p: item.at, v: speed, k: w * w, c: 2 * 0.84 * w, path: [item.at] };
+  });
+  let busyCards = true;
+  while (busyCards && state[0].path.length < 150) {
+    busyCards = false;
+    for (const s of state) {
+      for (let n = 0; n < 4; n++) { s.v += (-s.k * (s.p - goal) - s.c * s.v) / 240; s.p += s.v / 240; }
+      s.path.push(s.p);
+      if (Math.abs(s.p - goal) > 0.0015 || Math.abs(s.v) > 0.02) busyCards = true;
+    }
   }
-  path.push(goal);
-  pos = goal;
+  const paths = state.map((s) => [...s.path, goal]);
+  place(goal);
   pose(); // where the cards rest once the movement ends
-  if (flat.matches || path.length < 3) return;
-  const looks = path.map((at) => layout(at).map((look) => poseStyle(...look)));
-  const timing = { duration: ((path.length - 1) / 60) * 1000, easing: 'linear' };
-  const moves = stack.items.flatMap(({ el, shade }, i) => [
-    el.animate(looks.map((l) => ({ transform: l[i].transform, opacity: l[i].opacity })), timing),
-    shade.animate(looks.map((l) => ({ opacity: l[i].dark })), timing),
-  ]);
-  const mine = { path, start: performance.now(), moves };
+  if (flat.matches || paths[0].length < 4) return;
+  const timing = { duration: ((paths[0].length - 1) / 60) * 1000, easing: 'linear' };
+  const moves = items.flatMap(({ el, shade }, i) => {
+    const looks = paths[i].map((at) => poseStyle(...layout(i, at)));
+    return [
+      el.animate(looks.map((l) => ({ transform: l.transform, opacity: l.opacity })), timing),
+      shade.animate(looks.map((l) => ({ opacity: l.dark })), timing),
+    ];
+  });
+  const mine = { paths, start: performance.now(), moves, lead: goal };
   run = mine;
   moves[0].onfinish = () => { if (run === mine) run = null; };
 }
@@ -265,8 +345,13 @@ function setupWallet() {
   stack = null;
   if (w) {
     const items = [...w.querySelectorAll('.plastic')].map((el) => ({ el, id: el.dataset.id, shade: $('.shade', el) }));
-    stack = { items, h: items[0].el.offsetHeight, height: w.clientHeight, room: w.clientHeight, front: null };
-    pos = Math.max(0, items.findIndex(({ id }) => id === ui.active));
+    stack = { items, h: items[0].el.offsetHeight, height: w.clientHeight, front: null };
+    const { h } = stack;
+    // Measured from the top of the screen, so the clock area does not push the stack down.
+    const room = w.clientHeight - w.getBoundingClientRect().top;
+    stack.topAt = curve(0, [...items, null].map((_, i) => centered(Math.min(i, items.length - 1), items.length, h, room)));
+    stack.dropAt = curve(-4, [...BEHIND.map((y) => -y).reverse(), ...[0, 1, 2, 3].map((n) => h + 14 + n * AHEAD)]);
+    place(Math.max(0, items.findIndex(({ id }) => id === ui.active)));
     setFront(items[pos]);
     const tools = $('#tools');
     tools.style.top = `${OPEN_TOP}px`;
@@ -289,7 +374,7 @@ function glide() {
 
 function openCard(id) {
   halt();
-  pos = stack.items.findIndex((item) => item.id === id); // closing returns to this card
+  place(stack.items.findIndex((item) => item.id === id)); // closing returns to this card
   setFront(stack.items[pos]);
   ui.open = true;
   changedAt = Date.now();
@@ -365,10 +450,10 @@ view.addEventListener('pointermove', (ev) => {
     }
     drag.trail.push([ev.timeStamp, ev.clientY]);
     if (drag.trail.length > 12) drag.trail.shift();
-    const last = stack.items.length - 1;
+    const end = stack.items.length - 1;
     const want = drag.from - (ev.clientY - drag.y) / STEP;
-    pos = want < 0 ? want * 0.3 : want > last ? last + (want - last) * 0.3 : want;
-    frame ||= requestAnimationFrame(pose);
+    const give = (x) => 0.55 * (1 - 1 / (x * 0.7 + 1)); // resists more the further it is pulled
+    followTo(want < 0 ? -give(-want) : want > end ? end + give(want - end) : want);
     return;
   }
   if (!pull) return;
@@ -419,9 +504,9 @@ function release(ev) {
     const { moved, trail, from } = drag;
     drag = null;
     let speed = 0;
-    if (moved) speed = Math.max(-14, Math.min(14, (-liftSpeed(trail, ev) / STEP) * 1000));
+    if (moved) speed = Math.max(-16, Math.min(16, (-liftSpeed(trail, ev) / STEP) * 1000));
     // A flick always moves at least one card; a stronger one moves more.
-    let to = Math.round(pos + speed * 0.16);
+    let to = Math.round(pos + speed * 0.2);
     if (moved && Math.abs(speed) > 1.5 && to === Math.round(from)) to += Math.sign(speed);
     moveTo(to, speed);
   } else if (pull) {
@@ -448,11 +533,6 @@ function setMenu(open) {
   }
   menu.inert = !open;
   view.inert = open;
-  if (open && !data.meta.knowsMenu) {
-    data.meta.knowsMenu = true;
-    $('.swipehint')?.remove();
-    write({ put: { meta: [{ id: 'knowsMenu', value: true }] } }).catch(console.error);
-  }
 }
 document.addEventListener('pointerdown', (ev) => {
   slide = null;
@@ -495,9 +575,8 @@ document.addEventListener('pointercancel', endSlide);
 let wheelEnd;
 view.addEventListener('wheel', (ev) => {
   if (!stack || ui.open || !ev.target.closest('#wallet')) return;
-  halt();
-  pos = Math.max(0, Math.min(stack.items.length - 1, pos + ev.deltaY / 260));
-  frame = requestAnimationFrame(pose);
+  if (run) halt();
+  followTo(Math.max(0, Math.min(stack.items.length - 1, pos + ev.deltaY / 260)));
   clearTimeout(wheelEnd);
   wheelEnd = setTimeout(() => { if (stack && !ui.open) moveTo(Math.round(pos)); }, 110);
 }, { passive: true });

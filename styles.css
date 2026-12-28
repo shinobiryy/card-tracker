@@ -106,13 +106,11 @@ button { cursor: pointer; touch-action: manipulation; }
 .slate { background: linear-gradient(135deg, #55636f, #37424c); }
 .black { background: linear-gradient(135deg, #2a2a2c, #0c0c0d); }
 .wide { width: 100%; min-height: 52px; border-radius: 26px; font-size: 17px; }
-.wide, p.paid { margin: 18px 0 4px; }
+.wide { margin: 12px 0 0; }
 .links { display: flex; justify-content: center; gap: 32px; }
 .center, .hint { text-align: center; }
 .center { margin-top: 18px; }
 .hint { font-size: 14px; }
-p.paid { display: flex; align-items: center; justify-content: space-between; min-height: 52px; padding: 0 18px; border-radius: 26px; background: light-dark(#e2f3e9, #15382a); color: light-dark(#17583a, #9be3bd); }
-p.paid .link { color: inherit; text-decoration: underline; }
 .notice { background: var(--field); border-radius: 14px; padding: 12px 14px; font-size: 15px; }
 
 .entry {
@@ -122,15 +120,23 @@ p.paid .link { color: inherit; text-decoration: underline; }
 .entry b { font-weight: 600; overflow-wrap: anywhere; }
 .entry small { display: block; color: var(--quiet); font-size: 14px; }
 .amt { flex: none; font-variant-numeric: tabular-nums; }
-dl { display: grid; grid-template-columns: auto minmax(0, 1fr); margin: 0; }
-dt, dd { margin: 0; padding: 9px 0; border-bottom: 1px solid var(--line); }
-dt { color: var(--quiet); padding-right: 10px; }
-dd { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
-dd.light { font-weight: 400; }
-dd small { display: block; font-size: 14px; font-weight: 400; color: var(--quiet); }
-dd .late { color: var(--accent); font-weight: 600; }
+.sum { background: var(--field); border-radius: 20px; padding: 14px 18px 16px; }
+.sum .row { align-items: center; min-height: 28px; }
+.sum .link, dd .link { padding: 8px 0; margin: -8px 0; min-height: 0; }
+.label { color: var(--quiet); font-weight: 600; font-size: 15px; }
+.label.good { color: light-dark(#17683f, #8fdcb4); }
+.big { margin: 0 0 8px; font-size: clamp(30px, 9.6vw, 38px); line-height: 1.15; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.when { margin: 0; font-size: 15px; }
+.tag { flex: none; padding: 3px 11px; border-radius: 13px; font-size: 14px; font-weight: 600; background: light-dark(#e6dce3, #42303b); }
+.tag.soon { background: light-dark(#ffe3b0, #55390c); color: light-dark(#6b4100, #ffd48a); }
+.tag.late { background: light-dark(#ffd9cf, #5c1c0d); color: light-dark(#96230a, #ffb9a6); }
+dl { margin: 14px 0 0; }
+dl > div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+dl > div:last-child { border-bottom: 0; }
+dt { flex: none; color: var(--quiet); font-size: 15px; }
+dd { margin: 0; text-align: right; font-weight: 600; font-size: 15px; font-variant-numeric: tabular-nums; }
+dd small { display: block; font-size: 13px; font-weight: 400; color: var(--quiet); }
 
-/* Options wait off the left edge until swiped in. */
 #view { touch-action: pan-y; min-height: 100dvh; }
 #menu {
   position: fixed; inset: 0 auto 0 0; z-index: 6; width: min(270px, 76vw); display: flex; flex-direction: column; gap: 6px;
@@ -144,8 +150,6 @@ dd .late { color: var(--accent); font-weight: 600; }
 #menu .dot::after { content: ""; width: 9px; height: 9px; margin-left: auto; border-radius: 50%; background: var(--accent); }
 #scrim { position: fixed; inset: 0; z-index: 5; background: rgb(20 5 15 / .55); opacity: 0; pointer-events: none; touch-action: none; transition: opacity .3s; }
 #scrim.shown { opacity: 1; pointer-events: auto; }
-.swipehint { position: absolute; left: 0; right: 0; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); margin: 0; text-align: center; font-size: 14px; color: var(--quiet); pointer-events: none; }
-.focus .swipehint { display: none; }
 button.sr:focus { position: fixed; z-index: 4; top: 12px; left: 12px; }
 
 dialog {
@@ -185,7 +189,6 @@ fieldset input:focus-visible + span { outline: 3px solid var(--accent); outline-
 .photo.front .pill { opacity: 0; } /* the details below say the same */
 .photo .pill.late { background: #fff; }
 .photo .pill.paid { background: #e2f3e9; }
-dd .link { padding: 0; min-height: 0; }
 #picture { margin-bottom: 14px; }
 #picture img { display: block; width: 100%; max-width: 300px; margin: auto; border-radius: 14px; }
 .choose { width: 100%; min-height: 60px; border-style: dashed; border-radius: 18px; }

@@ -1,6 +1,6 @@
 // Keeps a copy of the app's files so it opens with no connection.
 // Change VERSION whenever any file changes, or phones keep the old copy.
-const VERSION = '12';
+const VERSION = '13';
 const PREFIX = 'card-tracker-v';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'logic.js', 'db.js', 'designs.js', 'push.js', 'config.js', 'manifest.json', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 FILES.push('sample.js'); // sample
