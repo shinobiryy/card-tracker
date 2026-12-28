@@ -32,7 +32,10 @@ Back up before you remove the app from the Home Screen, since removing it can de
 
 - Swipe up or down through the cards. Tap one to open it.
 - To go back, pull the card down or double tap it.
-- **Add** creates a card. Each card lists its payments; tap one to edit or delete it.
+- Tap the open card once for **Edit card** and **Set reminder**.
+- Past payments sit at the bottom. Tap them to bring up the full list.
+- **Settings > Name on cards** prints a name on every card. It is saved only on the phone and in backup files.
+- **Add** creates a card. Tap a payment to edit or delete it.
 - Sample cards are temporary. Remove them or bring them back in **Settings**. They are left out of backups.
 - A dot on **Settings** means it is time to back up.
 
@@ -43,9 +46,14 @@ Back up before you remove the app from the Home Screen, since removing it can de
 ## How bills work
 
 - **Billing day** is the day a bill closes. **Due day** is when it must be paid. The billing dates shown run from the day after one bill closes to the day the next one does.
-- **Mark as paid** covers that one bill and records today's date. If the card has a balance, it becomes the amount paid and is cleared. Tap the payment to change its date or amount.
+- **Mark as paid** covers that one bill and records today's date. If the card has a balance, it becomes the amount paid and is cleared. Tap **Date paid** or **Amount paid** to change them.
 - A bill is late if its due date passed with no payment recorded.
 - Amounts are in Philippine pesos.
+
+## Reminders
+
+- **Calendar:** Set reminder adds a monthly event with alerts 15, 10, 5, 2 and 1 days before the due date.
+- **Notifications:** these need the small service in `server/`, a Cloudflare Worker. It stores an anonymous push address and a list of times, never card details. The app shows notification buttons once `config.js` has the service's address and public key, and that address must also be allowed in the `connect-src` rule in `index.html`. The private key belongs in a Worker secret, never in this repository.
 
 ## Change the app
 

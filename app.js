@@ -2,6 +2,7 @@ import * as L from './logic.js';
 import { loadAll, write } from './db.js';
 import { isSample, sampleData } from './sample.js'; // sample
 import { scanCard } from './scan.js';
+import * as push from './push.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const view = $('#view');
@@ -23,11 +24,7 @@ let submit = null; // handler for the open sheet
 
 // ---------- formatting ----------
 const localDate = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
-function shortDate(s) {
-  const opts = { month: 'short', day: 'numeric' };
-  if (s.slice(0, 4) !== today().slice(0, 4)) opts.year = 'numeric';
-  return localDate(s).toLocaleDateString('en-US', opts);
-}
+const shortDate = (s) => localDate(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const byName = (a, b) => a.name.localeCompare(b.name);
 const newest = (a, b) => b.date.localeCompare(a.date) || b.at - a.at;
 const paidText = (e) => (e.amount ? money(e.amount) : 'Paid');
@@ -69,21 +66,19 @@ function plastic(c) {
   const b = billOf(c);
   const pill = `<span class="pill ${b?.state || ''}">${statusText(b)}</span>`;
   const open = `<button type="button" data-act="card" data-id="${c.id}"`;
-  if (c.photo) return `${open} class="plastic photo" aria-label="${esc(c.name)}, ${statusText(b)}"><img src="${c.photo}" alt="" draggable="false"><span class="row">${pill}</span></button>`;
+  if (c.photo) return `${open} class="plastic photo" aria-label="${esc(c.name)}, ${statusText(b)}"><img src="${c.photo}" alt="" draggable="false"><span class="row">${pill}</span><i class="shade"></i></button>`;
   return `${open} class="plastic ${c.color}">
     <span class="row"><b>${esc(c.name)}</b>${pill}</span>
-    <span class="chip"></span><span>${digits(c)}&nbsp;</span></button>`;
+    <span class="chip"></span><span class="row foot"><span>${esc(data.meta.holder || '')}</span><span>${digits(c)}&nbsp;</span></span><i class="shade"></i></button>`;
 }
 
 function manageView() {
   if (!data.cards.length) {
-    return `<section class="body empty"><h1>No cards yet</h1>${installNote()}<p>Tap Add to put in your first card. You need its name, billing day and due day.</p>
-      <p><button type="button" class="link" data-act="import">Restore a backup</button></p></section>`;
+    return `<section class="body empty"><h1>No cards yet</h1>${installNote()}<p>Tap Add to put in your first card. You need its name, billing day and due day.</p></section>`;
   }
-  const cards = sortedCards();
-  return `<h1 class="sr">Manage</h1><section class="manage"><div class="wallet" id="wallet"><div class="track">
-      <div class="stage">${cards.map(plastic).join('')}</div>${cards.map(() => '<i class="stop"></i>').join('')}</div></div>
-    <div id="panel"></div></section>`;
+  return `<h1 class="sr">Manage</h1><section class="manage"><div class="wallet" id="wallet">${sortedCards().map(plastic).join('')}</div>
+    <div id="tools" inert><button type="button" class="btn" data-act="tool-edit">Edit card</button><button type="button" class="btn" data-act="tool-remind">Set reminder</button></div>
+    <div id="panel"></div><div id="drawer"></div></section>`;
 }
 
 const paymentRow = (e) => `<button type="button" class="entry" data-act="edit-entry" data-id="${e.id}">
@@ -91,101 +86,187 @@ const paymentRow = (e) => `<button type="button" class="entry" data-act="edit-en
 
 function panelHtml(c) {
   const b = billOf(c);
-  const links = `<p class="links">${b ? '<button type="button" class="link" data-act="calendar">Remind me</button>' : ''}<button type="button" class="link" data-act="edit-card">Edit card</button></p>`;
-  const back = `<button type="button" class="sr" data-act="shut">Back to all cards</button>${data.meta.knowsPull ? '' : '<p class="quiet hint">Pull the card down or double tap it to go back</p>'}`;
-  if (!b) return `<p>Add this card's billing day and due day to see its bills.</p>${links}${back}`;
+  const back = `<button type="button" class="sr" data-act="shut">Back to all cards</button>${data.meta.knowsPull ? '' : '<p class="quiet hint">Tap the card for options. Pull it down or double tap it to go back.</p>'}`;
+  if (!b) return `<p>This card needs a billing day and a due day. Tap the card, then Edit card.</p>${back}`;
+  const paid = b.state === 'paid';
+  const change = (text) => (b.entryId ? `<button type="button" class="link" data-act="edit-entry" data-id="${b.entryId}">${text}</button>` : text);
   const rows = [...(c.photo ? [['Card', `${esc(c.name)} ${digits(c)}`]] : []),
-    ['Due date', `${shortDate(b.due)}${b.state === 'paid' ? '' : `<small class="${b.state === 'late' ? 'late' : ''}">${dueWhen(b)}</small>`}`],
-    ['Billing dates', `${shortDate(b.from)} to ${shortDate(b.to)}${b.state === 'open' ? '<small>Still running</small>' : ''}`]];
-  rows.push(['Balance', `<button type="button" class="link" data-act="balance">${c.balance === null || c.balance === undefined ? 'Add' : money(c.balance)}</button>`]);
-  if (b.state === 'paid' && b.amount) rows.push(['Amount paid', money(b.amount)]);
-  const main = b.state === 'paid' ? `<p class="paid"><b>✓ Paid ${shortDate(b.paidOn)}</b>${b.mark ? '<button type="button" class="link" data-act="unmark">Undo</button>' : ''}</p>`
+    ['Due date', `${shortDate(b.due)}${paid ? '' : `<small class="${b.state === 'late' ? 'late' : ''}">${dueWhen(b)}</small>`}`],
+    ['Billing dates', `${shortDate(b.from)} to ${shortDate(b.to)}${b.state === 'open' ? '<small>Still running</small>' : ''}`],
+    ['Balance', `<button type="button" class="link" data-act="balance">${c.balance === null || c.balance === undefined ? 'Add' : money(c.balance)}</button>`],
+    ['Amount paid', paid ? change(b.amount ? money(b.amount) : 'Add') : '<span class="quiet">Not paid yet</span>'],
+    ...(paid ? [['Date paid', change(shortDate(b.paidOn))]] : [])];
+  const main = paid ? `<p class="paid"><b>✓ Paid</b>${b.mark ? '<button type="button" class="link" data-act="unmark">Undo</button>' : ''}</p>`
     : '<button type="button" class="btn primary wide" data-act="mark-paid">Mark as paid</button>';
-  const past = payments().filter((e) => e.cardId === c.id).sort(newest).slice(0, 24);
-  return `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${main}${links}${back}
-    ${past.length ? `<h3>Payments</h3>${past.map(paymentRow).join('')}` : ''}`;
+  return `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${main}${back}`;
+}
+
+// Past payments wait at the bottom, two rows tall, until tapped.
+function drawerHtml(c) {
+  const past = payments().filter((e) => e.cardId === c.id).sort(newest);
+  if (!past.length) return '';
+  return `<button type="button" class="handle" data-act="drawer" aria-expanded="false"><b>Payments</b>${past.length > 2 ? `<span>${past.length}<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></span>` : ''}</button>
+    <div class="list">${past.map(paymentRow).join('')}</div>`;
+}
+function setDrawer(up) {
+  const d = $('#drawer');
+  d.classList.toggle('up', up);
+  $('.list', d).scrollTop = 0;
+  $('.handle', d).setAttribute('aria-expanded', up);
 }
 
 // ---------- 3D card stack ----------
-// The wallet is a normal scrolling area, so swipes keep the phone's own momentum.
-// Scroll position decides how far each card is lifted, tilted or pushed back.
-const STEP = 120; // how far to swipe per card
+// "pos" says which card is in front: 1.5 is halfway between the second and third.
+// It follows the finger directly. On release, the whole remaining movement is
+// worked out once and handed to the phone's graphics system to play, so it stays
+// smooth even when the app is busy.
+const STEP = 110; // how far to swipe per card
 const ABOVE = 38; // how much of each card behind stays visible
 const BELOW = 58; // the same for cards still to come
 const OPEN_TOP = 12;
 const flat = matchMedia('(prefers-reduced-motion: reduce)');
+let stack = null; // the cards on screen and their sizes, measured once
+let pos = 0;
 let frame = 0;
+let run = null; // the movement being played: { path, start, moves }
 
-function setPose(el, y, tilt, scale, opacity, shade = 0) {
-  el.style.transform = `perspective(900px) translate3d(0,${y}px,0) rotateX(${flat.matches ? 0 : tilt}deg) scale(${scale})`;
-  el.style.opacity = Math.max(0, Math.min(1, opacity));
-  el.style.setProperty('--shade', shade);
+function setPose(item, y, tilt, scale, opacity, dark = 0) {
+  const look = poseStyle(y, tilt, scale, opacity, dark);
+  if (item.transform !== look.transform) item.el.style.transform = item.transform = look.transform;
+  if (item.opacity !== look.opacity) item.el.style.opacity = item.opacity = look.opacity;
+  if (item.dark !== look.dark) item.shade.style.opacity = item.dark = look.dark;
 }
+const poseStyle = (y, tilt, scale, opacity, dark) => ({
+  transform: `perspective(900px) translate3d(0,${y.toFixed(2)}px,0) rotateX(${flat.matches ? 0 : tilt.toFixed(2)}deg) scale(${scale.toFixed(4)})`,
+  opacity: Math.max(0, Math.min(1, opacity)),
+  dark,
+});
 
-function layoutWallet() {
-  frame = 0;
-  const w = $('#wallet');
-  if (!w) return;
-  const els = [...w.querySelectorAll('.plastic')];
-  const h = els[0].offsetHeight;
-  if (ui.open) {
-    const index = els.findIndex((el) => el.dataset.id === ui.active);
-    els.forEach((el, i) => {
-      if (i === index) setPose(el, OPEN_TOP, 0, 1, 1);
-      else if (i < index) setPose(el, -h - 40, 20, 0.9, 0);
-      else setPose(el, w.clientHeight + 40, -42, 0.95, 0);
-    });
-    return;
-  }
-  const at = Math.max(0, Math.min(els.length - 1, w.scrollTop / STEP));
+// Where every card belongs when "at" is in front.
+function layout(where) {
+  const { items, h, room } = stack;
+  const last = items.length - 1;
+  const at = Math.max(0, Math.min(last, where));
+  const over = where - at; // pulled past the first or last card
   // Centers the whole visible stack in the space above the bottom bar.
   const above = Math.min(at, 3) * ABOVE;
-  const below = Math.min(els.length - 1 - at, 3) * BELOW;
-  const top = Math.max(OPEN_TOP + above, (w.clientHeight - $('#tabs').offsetHeight - h + above - below) / 2);
-  els.forEach((el, i) => {
+  const below = Math.min(last - at, 3) * BELOW;
+  const top = Math.max(OPEN_TOP + above, (room - h + above - below) / 2) - over * STEP;
+  return items.map((_, i) => {
     const d = i - at;
     if (d <= 0) { // already swiped past: slides back behind the front card
       const back = Math.min(-d, 4);
-      setPose(el, top - back * ABOVE, Math.min(back, 1) * 6, 1 - back * 0.06, 4 + d, Math.min(back, 3) * 0.18);
-    } else { // still to come: lies tilted below, rising as you swipe up
-      const near = Math.min(d, 1);
-      setPose(el, top + near * (h + 14) + Math.max(0, d - 1) * BELOW, near * -26, 1 - near * 0.05, 4 - d);
+      return [top - back * ABOVE, Math.min(back, 1) * 6, 1 - back * 0.06, 4 + d, Math.min(back, 3) * 0.18];
     }
+    const near = Math.min(d, 1); // still to come: lies tilted below, rising as you swipe up
+    return [top + near * (h + 14) + Math.max(0, d - 1) * BELOW, near * -26, 1 - near * 0.05, 4 - d, 0];
   });
-  ui.active = els[Math.round(at)].dataset.id;
+}
+
+function pose() {
+  frame = 0;
+  if (!stack) return;
+  const { items, h, height } = stack;
+  if (ui.open) {
+    const index = items.findIndex(({ id }) => id === ui.active);
+    items.forEach((item, i) => {
+      if (i === index) setPose(item, OPEN_TOP, 0, 1, 1);
+      else if (i < index) setPose(item, -h - 40, 20, 0.9, 0);
+      else setPose(item, height + 40, -26, 0.95, 0);
+    });
+    return;
+  }
+  layout(pos).forEach((look, i) => setPose(items[i], ...look));
+  setFront(items[Math.max(0, Math.min(items.length - 1, Math.round(pos)))]);
+}
+function setFront(item) {
+  if (stack.front === item) return;
+  stack.front?.el.removeAttribute('aria-current');
+  item.el.setAttribute('aria-current', 'true');
+  stack.front = item;
+  ui.active = item.id;
+}
+
+// Stops the movement where it is now. Returns its speed in cards per second.
+function halt() {
+  cancelAnimationFrame(frame);
+  frame = 0;
+  if (!run) return 0;
+  const { path, start, moves } = run;
+  run = null;
+  const t = Math.min(path.length - 1, ((performance.now() - start) / 1000) * 60);
+  const i = Math.min(path.length - 2, Math.floor(t));
+  pos = path[i] + (path[i + 1] - path[i]) * (t - i);
+  for (const m of moves) m.cancel();
+  return t >= path.length - 1 ? 0 : (path[i + 1] - path[i]) * 60;
+}
+
+function moveTo(index, speed = halt()) {
+  halt();
+  const goal = Math.max(0, Math.min(stack.items.length - 1, index));
+  // A spring that settles without bouncing, sampled 60 times a second.
+  const path = [pos];
+  let p = pos;
+  let v = speed;
+  while (path.length < 90 && (Math.abs(p - goal) > 0.002 || Math.abs(v) > 0.05)) {
+    for (let k = 0; k < 5; k++) { v += (-190 * (p - goal) - 27 * v) / 300; p += v / 300; }
+    path.push(p);
+  }
+  path.push(goal);
+  pos = goal;
+  pose(); // where the cards rest once the movement ends
+  if (flat.matches || path.length < 3) return;
+  const looks = path.map((at) => layout(at).map((look) => poseStyle(...look)));
+  const timing = { duration: ((path.length - 1) / 60) * 1000, easing: 'linear' };
+  const moves = stack.items.flatMap(({ el, shade }, i) => [
+    el.animate(looks.map((l) => ({ transform: l[i].transform, opacity: l[i].opacity })), timing),
+    shade.animate(looks.map((l) => ({ opacity: l[i].dark })), timing),
+  ]);
+  const mine = { path, start: performance.now(), moves };
+  run = mine;
+  moves[0].onfinish = () => { if (run === mine) run = null; };
 }
 
 function showOpen() {
   document.body.classList.toggle('focus', ui.open);
-  const w = $('#wallet');
-  if (!w) return;
-  w.classList.toggle('opened', ui.open);
-  for (const el of w.querySelectorAll('.plastic')) {
-    const mine = ui.open && el.dataset.id === ui.active;
+  hideTools();
+  if (!stack) return;
+  for (const { el, id } of stack.items) {
+    const mine = ui.open && id === ui.active;
     el.classList.toggle('front', mine);
     el.inert = ui.open && !mine;
   }
   const panel = $('#panel');
+  const drawer = $('#drawer');
   panel.inert = !ui.open;
-  if (ui.open) {
-    panel.innerHTML = panelHtml(cardOf(ui.active));
-    panel.style.top = `${OPEN_TOP + $('.plastic', w).offsetHeight + 18}px`;
-  }
+  drawer.inert = !ui.open;
+  if (!ui.open) return;
+  const c = cardOf(ui.active);
+  panel.innerHTML = panelHtml(c);
+  panel.style.top = `${OPEN_TOP + stack.h + 14}px`;
+  drawer.innerHTML = drawerHtml(c);
+  drawer.classList.remove('up');
+  const rows = drawer.querySelectorAll('.entry');
+  const peek = rows.length ? $('.handle', drawer).offsetHeight + [...rows].slice(0, 2).reduce((sum, el) => sum + el.offsetHeight, 0) : 0;
+  document.body.style.setProperty('--peek', `${peek}px`);
 }
 
 function setupWallet() {
   const w = $('#wallet');
+  halt();
+  drag = null;
+  stack = null;
+  if (w) {
+    const items = [...w.querySelectorAll('.plastic')].map((el) => ({ el, id: el.dataset.id, shade: $('.shade', el) }));
+    stack = { items, h: items[0].el.offsetHeight, height: w.clientHeight, room: w.clientHeight - $('#tabs').offsetHeight, front: null };
+    pos = Math.max(0, items.findIndex(({ id }) => id === ui.active));
+    setFront(items[pos]);
+    const tools = $('#tools');
+    tools.style.top = `${OPEN_TOP}px`;
+    tools.style.height = `${stack.h}px`;
+  }
   showOpen();
-  if (!w) return;
-  const els = [...w.querySelectorAll('.plastic')];
-  $('.track', w).style.height = `${w.clientHeight + (els.length - 1) * STEP}px`;
-  $('.stage', w).style.height = `${w.clientHeight}px`;
-  w.querySelectorAll('.stop').forEach((el, i) => { el.style.top = `${i * STEP}px`; });
-  const index = Math.max(0, els.findIndex((el) => el.dataset.id === ui.active));
-  ui.active = els[index].dataset.id;
-  w.scrollTop = index * STEP;
-  layoutWallet();
-  w.onscroll = () => { frame ||= requestAnimationFrame(layoutWallet); };
+  pose();
 }
 
 // Plays the move between the stack and a single card.
@@ -195,26 +276,23 @@ function glide() {
   const w = $('#wallet');
   w.classList.add('glide');
   clearTimeout(settle);
-  settle = setTimeout(() => w.classList.remove('glide'), 560);
-  layoutWallet();
+  settle = setTimeout(() => w.classList.remove('glide'), 480);
+  pose();
 }
 
 function openCard(id) {
-  const w = $('#wallet');
-  const index = [...w.querySelectorAll('.plastic')].findIndex((el) => el.dataset.id === id);
-  ui.active = id;
+  halt();
+  pos = stack.items.findIndex((item) => item.id === id); // closing returns to this card
+  setFront(stack.items[pos]);
   ui.open = true;
   changedAt = Date.now();
   showOpen();
   $('#panel').scrollTop = 0;
-  w.scrollTop = index * STEP; // so closing returns to this card
   glide();
 }
 
 function freePanel() {
-  $('#panel').style.transition = '';
-  $('#panel').style.transform = '';
-  $('#panel').style.opacity = '';
+  for (const el of [$('#panel'), $('#drawer')]) el.style.transition = el.style.transform = el.style.opacity = '';
 }
 
 function shutCard() {
@@ -230,52 +308,174 @@ function shutCard() {
   }
 }
 
+// Buttons over the open card, shown by a single tap.
+let toolsAt = 0;
+function hideTools() { const t = $('#tools'); if (t) t.inert = true; }
+function toggleTools() {
+  const t = $('#tools');
+  t.inert = !t.inert;
+  toolsAt = Date.now();
+}
+// The second tap of a double tap can land on a button that has only just appeared.
+const tool = (work) => () => { if (Date.now() - toolsAt < 400) shutCard(); else { hideTools(); work(); } };
+
 let lastTap = 0;
 let pulled = false;
 function tapCard(id) {
-  if (pulled) { pulled = false; return; } // the end of a pull is not a tap
+  if (pulled) { pulled = false; return; } // the end of a swipe is not a tap
   const now = Date.now();
   if (now - changedAt < 350) return; // ignore taps while the card is moving
   if (!ui.open) { lastTap = 0; openCard(id); return; }
-  if (now - lastTap < 400) { lastTap = 0; shutCard(); } else lastTap = now;
+  if (now - lastTap < 400) { lastTap = 0; shutCard(); } else { lastTap = now; toggleTools(); }
 }
 
-// Pull the open card down to go back. It follows the finger and springs back if let go early.
+// Swiping the stack, and pulling the open card down to go back.
+let drag = null;
 let pull = null;
 view.addEventListener('pointerdown', (ev) => {
   pulled = false;
-  const el = ev.target.closest('.plastic.front');
-  if (!el || !ev.isPrimary || ev.button) return;
-  pull = { el, y: ev.clientY, dy: 0, at: ev.timeStamp };
-  el.setPointerCapture(ev.pointerId);
+  if (!stack || !ev.isPrimary || ev.button) return;
+  if (ui.open) {
+    const el = ev.target.closest('.plastic.front');
+    if (el) pull = { item: stack.front, y: ev.clientY, dy: 0, at: ev.timeStamp };
+    return;
+  }
+  if (!ev.target.closest('#wallet')) return;
+  $('#wallet').classList.remove('glide');
+  if (Math.abs(halt()) > 1) pulled = true; // catching a moving stack is not a tap
+  pose();
+  drag = { y: ev.clientY, from: pos, moved: false, trail: [[ev.timeStamp, ev.clientY]] };
 });
 view.addEventListener('pointermove', (ev) => {
-  if (!pull || !ev.isPrimary) return;
+  if (!ev.isPrimary) return;
+  if (drag) {
+    const dy = ev.clientY - drag.y;
+    if (!drag.moved) {
+      if (Math.abs(dy) < 6) return;
+      drag.moved = pulled = true;
+      drag.y += Math.sign(dy) * 6; // so the stack does not jump when it starts moving
+      if (ev.pointerType === 'mouse') view.setPointerCapture(ev.pointerId);
+    }
+    drag.trail.push([ev.timeStamp, ev.clientY]);
+    if (drag.trail.length > 12) drag.trail.shift();
+    const last = stack.items.length - 1;
+    const want = drag.from - (ev.clientY - drag.y) / STEP;
+    pos = want < 0 ? want * 0.3 : want > last ? last + (want - last) * 0.3 : want;
+    frame ||= requestAnimationFrame(pose);
+    return;
+  }
+  if (!pull) return;
   const dy = ev.clientY - pull.y;
-  if (!pulled && Math.abs(dy) < 8) return;
-  pulled = true;
+  if (!pulled) {
+    if (Math.abs(dy) < 8) return;
+    pulled = true;
+    hideTools();
+    $('#wallet').classList.remove('glide');
+    if (ev.pointerType === 'mouse') view.setPointerCapture(ev.pointerId);
+  }
   pull.dy = dy;
-  const move = dy > 0 ? dy : dy * 0.15;
-  setPose(pull.el, OPEN_TOP + move, Math.max(-14, -move * 0.06), 1 - Math.min(0.08, Math.max(0, move) / 2500), 1);
-  // The details move with the card and fade, so the two never overlap.
-  const panel = $('#panel');
-  panel.style.transition = 'none';
-  panel.style.transform = `translateY(${move}px)`;
-  panel.style.opacity = Math.max(0, 1 - Math.max(0, dy) / 160);
+  pull.frame ||= requestAnimationFrame(() => {
+    if (!pull) return;
+    pull.frame = 0;
+    const move = pull.dy > 0 ? pull.dy : pull.dy * 0.15;
+    setPose(pull.item, OPEN_TOP + move, Math.max(-14, -move * 0.06), 1 - Math.min(0.08, Math.max(0, move) / 2500), 1);
+    // The details move with the card and fade, so the two never overlap.
+    for (const el of [$('#panel'), $('#drawer')]) {
+      el.style.transition = 'none';
+      el.style.opacity = Math.max(0, 1 - Math.max(0, pull.dy) / 160);
+    }
+    $('#panel').style.transform = `translate3d(0,${move}px,0)`;
+  });
 });
-function endPull(ev) {
-  if (!pull || !ev.isPrimary) return;
-  const { dy, at } = pull;
-  pull = null;
-  if (!pulled) return;
-  setTimeout(() => { pulled = false; }, 50); // outlives only the click that ends this pull
-  const fast = dy > 30 && dy / Math.max(1, ev.timeStamp - at) > 0.25;
-  if (ev.type === 'pointerup' && (dy > 90 || fast)) shutCard();
-  else { freePanel(); glide(); }
+function release(ev) {
+  if (!ev.isPrimary) return;
+  if (pulled) setTimeout(() => { pulled = false; }, 50); // outlives only the click that ends this swipe
+  if (drag) {
+    const { moved, trail, from } = drag;
+    drag = null;
+    let speed = 0;
+    if (moved) {
+      const recent = trail.filter(([t]) => ev.timeStamp - t < 90);
+      const [t0, y0] = recent[0] || [ev.timeStamp, ev.clientY];
+      speed = Math.max(-14, Math.min(14, (-(ev.clientY - y0) / STEP / Math.max(8, ev.timeStamp - t0)) * 1000));
+    }
+    // A flick always moves at least one card; a stronger one moves more.
+    let to = Math.round(pos + speed * 0.16);
+    if (moved && Math.abs(speed) > 1.5 && to === Math.round(from)) to += Math.sign(speed);
+    moveTo(to, speed);
+  } else if (pull) {
+    const { dy, at } = pull;
+    cancelAnimationFrame(pull.frame);
+    pull = null;
+    if (!pulled) return;
+    const fast = dy > 30 && dy / Math.max(1, ev.timeStamp - at) > 0.25;
+    if (ev.type === 'pointerup' && (dy > 90 || fast)) shutCard();
+    else { freePanel(); glide(); }
+  }
 }
-view.addEventListener('pointerup', endPull);
-view.addEventListener('pointercancel', endPull);
-document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !sheet.open) shutCard(); });
+view.addEventListener('pointerup', release);
+view.addEventListener('pointercancel', release);
+
+// Mouse wheel, arrow keys and tabbing do the same as a swipe.
+let wheelEnd;
+view.addEventListener('wheel', (ev) => {
+  if (!stack || ui.open || !ev.target.closest('#wallet')) return;
+  halt();
+  pos = Math.max(0, Math.min(stack.items.length - 1, pos + ev.deltaY / 260));
+  frame = requestAnimationFrame(pose);
+  clearTimeout(wheelEnd);
+  wheelEnd = setTimeout(() => { if (stack && !ui.open) moveTo(Math.round(pos)); }, 110);
+}, { passive: true });
+view.addEventListener('focusin', (ev) => {
+  const i = stack && !ui.open && ev.target.matches(':focus-visible') ? stack.items.findIndex(({ el }) => el === ev.target) : -1;
+  if (i >= 0) moveTo(i);
+});
+document.addEventListener('keydown', (ev) => {
+  if (sheet.open) return;
+  if (ev.key === 'Escape') shutCard();
+  const by = { ArrowDown: 1, ArrowUp: -1 }[ev.key];
+  if (by && stack && !ui.open) { ev.preventDefault(); moveTo(Math.round(pos) + by); }
+});
+
+// ---------- reminders ----------
+// Prepares each message on the phone. The service is told only when to wake it.
+async function refreshAlerts() {
+  const now = Date.now();
+  const list = L.alertsFor(realCards(), data.entries, L.addDays(today(), -1)).map((a) => {
+    const at = localDate(a.date);
+    at.setHours(9);
+    return { at: at.getTime(), tag: `${a.cardId}-${a.due}`, title: `${a.name} is due ${a.days === 1 ? 'tomorrow' : `in ${a.days} days`}`, body: `Due ${shortDate(a.due)}. Not marked as paid yet.` };
+  });
+  await write({ put: { meta: [{ id: 'alerts', value: list }] } });
+  if (!data.meta.push || !push.supported()) return;
+  const times = [...new Set(list.map((a) => a.at).filter((t) => t > now))];
+  const sent = await push.sync(times, data.meta.pushSent);
+  if (sent && sent !== data.meta.pushSent) {
+    data.meta.pushSent = sent;
+    await write({ put: { meta: [{ id: 'pushSent', value: sent }] } });
+  }
+}
+const updateAlerts = () => refreshAlerts().catch((err) => console.warn('Reminders not updated', err)); // tried again next time
+addEventListener('online', updateAlerts);
+
+const pushBlock = () => (push.supported() ? `<h3>Notifications</h3>
+    <p>${data.meta.push ? 'On for all your cards.' : 'For all your cards.'} At 9 am, ${L.ALERT_DAYS.slice(0, -1).join(', ')} and 1 day before each due date, until you mark the bill as paid.</p>
+    <p class="actions">${data.meta.push ? '<button type="button" class="btn" data-act="push-test">Send a test</button><button type="button" class="btn" data-act="push-off">Turn off</button>' : '<button type="button" class="btn primary" data-act="push-on">Turn on notifications</button>'}</p>` : '');
+async function changePush(work, message) {
+  if (sheet.open) sheet.close();
+  try { toast(await work() || message); } catch (err) {
+    console.error(err);
+    toast('That did not work. Check your connection and try again.');
+  }
+  if (ui.tab === 'settings') render();
+}
+async function pushOn() {
+  if (!await push.turnOn()) return 'Notifications are blocked. Allow them for this app in iPhone Settings.';
+  await write({ put: { meta: [{ id: 'push', value: true }, { id: 'pushSent', value: null }] } });
+  data = await loadAll();
+  await refreshAlerts();
+  return '';
+}
 
 // sample
 const sampleSettings = () => `<h2>Sample cards (temporary)</h2><p>Made-up cards for testing. Your own cards are not affected.</p>
@@ -286,6 +486,8 @@ const sampleIds = () => ({ cards: data.cards.filter((c) => isSample(c.id)).map((
 function settingsView() {
   const last = data.meta.lastBackup;
   return `<h1 class="sr">Settings</h1><section class="body">${installNote()}
+    <h2>Name on cards</h2><p>${data.meta.holder ? esc(data.meta.holder) : 'Printed on every card. Saved only on this phone.'}</p>
+    <p><button type="button" class="btn" data-act="holder">${data.meta.holder ? 'Change name' : 'Add name'}</button></p>${pushBlock().replaceAll('h3', 'h2')}
     <h2>Backup</h2>${backupDue() ? `<p class="notice"><b>${last ? 'Your last backup is over 30 days old.' : 'You have no backup yet.'}</b> It is the only way to get your records back if you lose the phone or the app.</p>` : ''}
     <p>${last ? `Last backup: ${shortDate(L.toIso(new Date(last)))}. ` : ''}The file is not encrypted, so keep it somewhere private.</p>
     <p class="actions"><button type="button" class="btn primary" data-act="export">Back up now</button><button type="button" class="btn" data-act="import">Restore a backup</button></p>
@@ -336,6 +538,7 @@ async function save(change, message, undo) {
     return false;
   }
   render();
+  updateAlerts();
   if (message) toast(message, undo);
   return true;
 }
@@ -347,13 +550,13 @@ async function restore(d, message, undo) {
 }
 const replaceAll = (d, message, undo) => save({
   clear: ['cards', 'entries', 'categories'],
-  put: { cards: d.cards, entries: d.entries, categories: d.categories, meta: [{ id: 'lastBackup', value: d.lastBackup || null }] },
+  put: { cards: d.cards, entries: d.entries, categories: d.categories, meta: [{ id: 'lastBackup', value: d.lastBackup || null }, ...(d.holder ? [{ id: 'holder', value: d.holder }] : [])] },
 }, message, undo);
 
 // ---------- sheets ----------
 function openSheet(title, body, onSubmit, { action = 'Save', remove = '' } = {}) {
   submit = onSubmit;
-  sheet.innerHTML = `<form novalidate><h2 id="sheet-title">${title}</h2>${body}<p class="error" role="alert"></p>
+  sheet.innerHTML = `<form novalidate><h2 id="sheet-title" tabindex="-1" autofocus>${title}</h2>${body}<p class="error" role="alert"></p>
     <p class="actions"><button type="submit" class="btn primary">${action}</button><button type="button" class="btn" data-act="close">Cancel</button>
     ${remove ? `<button type="button" class="btn danger" data-act="${remove}">Delete</button>` : ''}</p></form>`;
   if (!sheet.open) sheet.showModal();
@@ -387,7 +590,7 @@ function cardSheet(card) {
     <div class="two">${field('statementDay', 'Billing day', `class="day" inputmode="numeric" value="${c.statementDay ?? ''}"`, 'Day the bill closes, 1 to 31')}
     ${field('dueDay', 'Due day', `class="day" inputmode="numeric" value="${c.dueDay ?? ''}"`, 'Day payment is due, 1 to 31')}
     </div>${card ? '' : field('balance', 'Balance', `class="amount small" inputmode="decimal" placeholder="₱0.00"`, 'Optional. What you owe now.')}${field('last4', 'Last 4 digits', `inputmode="numeric" maxlength="4" value="${esc(c.last4)}"`, 'Optional')}
-    <fieldset class="swatches"><legend>Color</legend>${L.COLORS.map((k) => `<label><input type="radio" name="color" value="${k}" ${k === c.color ? 'checked' : ''}><span class="${k}">${k}</span></label>`).join('')}</fieldset>`,
+    <fieldset class="swatches"><legend>Color</legend>${L.COLORS.map((k) => `<label><input type="radio" name="color" value="${k}" aria-label="${k}" ${k === c.color ? 'checked' : ''}><span class="${k}"></span></label>`).join('')}</fieldset>`,
   async (f) => {
     const text = (k) => f.get(k).trim();
     const name = text('name');
@@ -442,7 +645,11 @@ function balanceSheet() {
     if (text && balance === null) return 'Enter an amount, such as 1500.00.';
     return save({ put: { cards: [{ ...card, balance }] } }, 'Balance updated');
   });
-  $('#amount').focus();
+}
+
+function holderSheet() {
+  openSheet('Name on cards', field('holder', 'Name', `maxlength="40" autocapitalize="words" spellcheck="false" value="${esc(data.meta.holder || '')}"`, 'Leave empty to remove it'),
+    (f) => save({ put: { meta: [{ id: 'holder', value: f.get('holder').trim() }] } }, 'Name saved'));
 }
 
 function paymentSheet(entry) {
@@ -533,7 +740,7 @@ async function shareOrDownload(file) {
 
 async function exportBackup() {
   const now = new Date().toISOString();
-  const file = new File([JSON.stringify(L.makeBackup({ ...data, cards: realCards(), entries: data.entries.filter((e) => !isSample(e.cardId)) }, now), null, 1)], `card-tracker-${today()}.json`, { type: 'application/json' });
+  const file = new File([JSON.stringify(L.makeBackup({ ...data, holder: data.meta.holder || null, cards: realCards(), entries: data.entries.filter((e) => !isSample(e.cardId)) }, now), null, 1)], `card-tracker-${today()}.json`, { type: 'application/json' });
   if (!await shareOrDownload(file)) { toast('Backup cancelled.'); return; }
   await save({ put: { meta: [{ id: 'lastBackup', value: now }] } }, 'Backup file created. Check that it saved.');
 }
@@ -551,14 +758,14 @@ async function importBackup(file) {
   }, { action: 'Replace and restore' });
 }
 
-function calendarSheet() {
+function reminderSheet() {
   const c = cardOf(ui.active);
   const file = () => new File([L.makeCalendar(c, today(), new Date().toISOString())], 'payment-due.ics', { type: 'text/calendar' });
-  openSheet('Due date reminder', `<p>This makes a monthly calendar event for ${esc(c.name)}, with alerts at 9 am three days before and on the due date.</p>
-    <p>If you change the due day later, delete the old event and add a new one.</p>
+  openSheet('Set reminder', `${pushBlock()}<h3>Calendar</h3>
+    <p>Adds a monthly event for ${esc(c.name)} with alerts ${L.ALERT_DAYS.slice(0, -1).join(', ')} and 1 day before, at 9 am. It cannot tell when a bill is paid. If you change the due day, delete the old event and add a new one.</p>
     ${isIPhone && navigator.canShare?.({ files: [file()] }) ? '<p><button type="button" class="link" data-act="share-calendar">Not opening? Share the file instead</button></p>' : ''}`,
   () => { download(file()); return true; }, { action: 'Add to calendar' });
-  calendarSheet.share = () => shareOrDownload(file());
+  reminderSheet.share = () => shareOrDownload(file());
 }
 
 // ---------- events ----------
@@ -578,16 +785,33 @@ const actions = {
       () => save({ put: { cards: [c], entries: entry ? [entry] : [] } }, 'Marked as paid'));
   },
   close: () => sheet.close(),
-  bank: (name) => { $('#name').value = name; $('#banks').innerHTML = ''; $('#statementDay').focus(); },
+  bank: (name) => { $('#name').value = name; $('#banks').innerHTML = ''; },
   'new-card': () => cardSheet(),
-  'edit-card': () => cardSheet(cardOf(ui.active)),
-  'edit-entry': (id) => paymentSheet(data.entries.find((e) => e.id === id)),
+  'edit-entry': (id, el) => {
+    const drawer = el.closest('#drawer');
+    // While tucked away, a tap on a payment brings the list up first.
+    if (drawer && !drawer.classList.contains('up') && drawer.querySelectorAll('.entry').length > 2) { setDrawer(true); return; }
+    paymentSheet(data.entries.find((e) => e.id === id));
+  },
   'sample-remove': () => save({ del: sampleIds() }, 'Sample cards removed'), // sample
   'sample-add': () => save({ del: sampleIds(), put: sampleData(today()) }, 'Sample cards are in Manage'), // sample
   export: exportBackup,
   import: () => { $('#import-file').value = ''; $('#import-file').click(); },
-  calendar: calendarSheet,
-  'share-calendar': () => calendarSheet.share(),
+  drawer: () => { if (payments().filter((e) => e.cardId === ui.active).length > 2) setDrawer(!$('#drawer').classList.contains('up')); },
+  holder: holderSheet,
+  'tool-edit': tool(() => cardSheet(cardOf(ui.active))),
+  'tool-remind': tool(reminderSheet),
+  'share-calendar': () => reminderSheet.share(),
+  'push-on': () => changePush(pushOn, 'Notifications are on'),
+  'push-off': () => changePush(async () => {
+    await push.turnOff();
+    await write({ put: { meta: [{ id: 'push', value: false }] } });
+    data = await loadAll();
+  }, 'Notifications are off'),
+  'push-test': () => changePush(async () => {
+    await write({ put: { meta: [{ id: 'pushTest', value: Date.now() }] } });
+    await push.test();
+  }, 'Test sent. It should arrive in a moment.'),
   'delete-entry': async () => {
     const e = data.entries.find((x) => x.id === sheet.dataset.id);
     const changed = relink(e.id, null);
@@ -622,7 +846,7 @@ $('#import-file').addEventListener('change', (ev) => { if (ev.target.files[0]) i
 // Coming back to the app: the date may have changed, or another tab saved something.
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden || sheet.open) return;
-  try { data = await loadAll(); render(); } catch (err) { console.error(err); }
+  try { data = await loadAll(); render(); updateAlerts(); } catch (err) { console.error(err); }
 });
 
 let resizing;
@@ -650,5 +874,6 @@ async function start() {
   try { persisted = await navigator.storage.persist(); } catch { persisted = false; }
   if (ui.tab === 'settings') render();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
+  updateAlerts();
 }
 start();

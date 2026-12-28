@@ -86,7 +86,7 @@ test('upgrade gives old paid marks an entry, once', () => {
 test('backup round trip and rejection', () => {
   const data = { cards: [{ ...card, paid: [{ due: '2026-02-05', on: '2026-02-01', entryId: null }] }, { ...card, id: 'c2', opening: null, paid: [], balance: 125000, photo: 'data:image/jpeg;base64,AAAA' }], categories: [{ id: 'food', name: 'Food' }], entries: [entry('purchase', 5000, '2026-02-01', { categoryId: 'food' }), entry('payment', null, '2026-02-02')] };
   const good = L.makeBackup(data, '2026-02-02T00:00:00.000Z');
-  const { exportedAt, ...back } = L.readBackup(JSON.stringify(good));
+  const { exportedAt, holder, ...back } = L.readBackup(JSON.stringify(good));
   assert.deepEqual(back, data);
   assert.equal(exportedAt, '2026-02-02T00:00:00.000Z');
   const broken = (f) => { const c = structuredClone(good); f(c); return () => L.readBackup(JSON.stringify(c)); };
@@ -125,7 +125,7 @@ test('sample cards show every situation on any day', () => {
     const day = L.addDays('2026-01-01', i);
     const { cards, entries } = sampleData(day);
     const states = cards.map((c) => L.currentBill(c, entries, day).state);
-    assert.deepEqual(states, ['late', 'due', 'paid', 'due', 'open'], day);
+    assert.deepEqual(states, ['late', 'due', 'paid', 'due', 'open', 'open'], day);
     L.readBackup(JSON.stringify(L.makeBackup({ cards, entries, categories: [] }, `${day}T00:00:00.000Z`)));
   }
 });
@@ -183,4 +183,15 @@ test('scan gives up on an empty table and lays an upright card down', () => {
   assert.equal(findCard(photo([pt(5, 5), pt(9, 5), pt(9, 8), pt(5, 8)])), null);
   const up = [pt(0, 0), pt(50, 0), pt(50, 80), pt(0, 80)];
   assert.deepEqual(lieDown(up), [pt(0, 80), pt(0, 0), pt(50, 0), pt(50, 80)]);
+});
+
+test('alerts come 15, 10, 5, 2 and 1 days before, and stop once paid', () => {
+  const t = '2026-03-20'; // due 04-05
+  const list = L.alertsFor([fresh], [], t);
+  assert.deepEqual(list.slice(0, 5).map((a) => [a.date, a.days]), [['2026-03-21', 15], ['2026-03-26', 10], ['2026-03-31', 5], ['2026-04-03', 2], ['2026-04-04', 1]]);
+  assert.equal(list.length, 13 * 5);
+  const paid = L.alertsFor([{ ...fresh, paid: [{ due: '2026-04-05', on: t, entryId: null }] }], [], t);
+  assert.deepEqual([paid.length, paid[0].due], [12 * 5, '2026-05-05']);
+  assert.equal(L.alertsFor([fresh], [], '2026-04-04')[0].days, 1); // today still counts
+  assert.equal(L.alertsFor([{ ...fresh, dueDay: null }], [], t).length, 0);
 });

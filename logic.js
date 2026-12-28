@@ -5,7 +5,7 @@
 // versions, which is kept but not shown.
 const TYPES = ['payment', 'purchase', 'refund', 'interest', 'fee'];
 
-export const COLORS = ['plum', 'coral', 'cobalt', 'forest', 'ink', 'ochre'];
+export const COLORS = ['plum', 'coral', 'cobalt', 'forest', 'ink', 'ochre', 'ruby', 'rose', 'magenta', 'violet', 'indigo', 'navy', 'sky', 'teal', 'olive', 'bronze', 'slate', 'black'];
 
 const pad = (n) => String(n).padStart(2, '0');
 export const iso = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
@@ -127,7 +127,8 @@ function bill(card, entries, due, today) {
     && (tied.has(e.id) ? mark?.entryId === e.id : e.date > to && e.date <= nextTo && e.date <= today));
   const amount = paid.reduce((sum, e) => sum + (e.amount || 0), 0) || null;
   const dates = paid.map((e) => e.date).sort();
-  return { due, from, to, mark, amount, state: mark || paid.length ? 'paid' : 'due', paidOn: mark?.on || dates.at(-1) || null };
+  const entryId = mark?.entryId || paid.sort((a, b) => b.date.localeCompare(a.date))[0]?.id || null;
+  return { due, from, to, mark, amount, entryId, state: mark || paid.length ? 'paid' : 'due', paidOn: mark?.on || dates.at(-1) || null };
 }
 
 // The bill to show now. States: late (due date passed, no payment), due, paid,
@@ -140,6 +141,26 @@ export function currentBill(card, entries, today) {
   if (previous.mark?.on === today) return previous;
   const next = bill(card, entries, nextOn(card.dueDay, today), today);
   return next.to >= today && !next.mark ? { ...next, state: 'open' } : next;
+}
+
+// Reminders for the next year, for bills with no payment yet.
+export const ALERT_DAYS = [15, 10, 5, 2, 1];
+export function alertsFor(cards, entries, today) {
+  const out = [];
+  for (const card of cards) {
+    if (!card.dueDay || !card.statementDay) continue;
+    let due = nextOn(card.dueDay, today);
+    for (let i = 0; i < 13; i++) {
+      if (bill(card, entries, due, today).state !== 'paid') {
+        for (const days of ALERT_DAYS) {
+          const date = addDays(due, -days);
+          if (date >= today) out.push({ cardId: card.id, name: card.name, due, days, date });
+        }
+      }
+      due = nextOn(card.dueDay, addDays(due, 1));
+    }
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
 }
 
 // Earlier versions could mark a bill as paid without a payment entry. Gives each
@@ -159,8 +180,8 @@ export function upgrade({ cards, entries }, makeId) {
   return out;
 }
 
-export function makeBackup({ cards, entries, categories }, when) {
-  return { app: 'card-tracker', version: 1, exportedAt: when, cards, entries, categories };
+export function makeBackup({ cards, entries, categories, holder = null }, when) {
+  return { app: 'card-tracker', version: 1, exportedAt: when, holder, cards, entries, categories };
 }
 
 // Checks every field and copies only known ones. Throws a readable message.
@@ -211,10 +232,12 @@ export function readBackup(text) {
     return { id: e.id, cardId, type, amount, date, note, categoryId, at };
   }), 'entries');
   const exportedAt = typeof b.exportedAt === 'string' && !Number.isNaN(Date.parse(b.exportedAt)) ? b.exportedAt : null;
-  return { cards, entries, categories, exportedAt };
+  const holder = b.holder ?? null; // added later, so older backups do not have it
+  if (holder !== null && !str(holder, 40)) bad('the name on the cards is invalid');
+  return { cards, entries, categories, exportedAt, holder };
 }
 
-// One repeating all-day event with alerts at 9 am, three days before and on the day.
+// One repeating all-day event with an alert for each of ALERT_DAYS.
 export function makeCalendar(card, today, stamp) {
   const text = (s) => s.replace(/[\\;,]/g, '\\$&').replace(/\r?\n/g, ' ');
   const start = nextOn(card.dueDay, today);
@@ -233,7 +256,8 @@ export function makeCalendar(card, today, stamp) {
     `UID:${card.id}@card-tracker`, `DTSTAMP:${stamp.replace(/[-:]|\.\d+/g, '')}`,
     `DTSTART;VALUE=DATE:${compact(start)}`, `DTEND;VALUE=DATE:${compact(end)}`,
     `RRULE:${rule}`, `SUMMARY:${text(card.name)} payment due`,
-    ...alarm('-P2DT15H'), ...alarm('PT9H'),
+    // 9 am, nearest day first in case the calendar keeps only some of them.
+    ...[...ALERT_DAYS].reverse().flatMap((n) => alarm(n > 1 ? `-P${n - 1}DT15H` : '-PT15H')),
     'END:VEVENT', 'END:VCALENDAR', '',
   ].join('\r\n');
 }
