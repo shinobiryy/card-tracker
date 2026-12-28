@@ -1,6 +1,8 @@
 // Money and date rules. No browser APIs here, so it can be tested with Node.
 // Amounts are whole cents. Dates are local "YYYY-MM-DD" strings.
 
+import { DESIGNS } from './designs.js';
+
 // Only payments are used now. The others can still appear in data from earlier
 // versions, which is kept but not shown.
 const TYPES = ['payment', 'purchase', 'refund', 'interest', 'fee'];
@@ -224,9 +226,11 @@ export function readBackup(text) {
     // Added later, so older backups do not have them.
     const owed = c.balance ?? null;
     const photo = c.photo ?? null;
+    const design = c.design ?? null;
+    if (design !== null && !(str(design, 80) && Object.hasOwn(DESIGNS, design))) bad('a card design is unknown');
     if (owed !== null && !(Number.isSafeInteger(owed) && owed >= 0)) bad('a balance is invalid');
     if (photo !== null && !(str(photo, 1500000) && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(photo))) bad('a card picture is invalid');
-    return { id: c.id, name, last4, opening, limit, apr, statementDay, dueDay, color, created, paid, balance: owed, photo };
+    return { id: c.id, name, last4, opening, limit, apr, statementDay, dueDay, color, created, paid, balance: owed, photo, design };
   }), 'cards');
   const categories = unique(list(b.categories, 'categories').map((c) => {
     if (!c || !id(c.id) || !str(c.name, 40) || !c.name) bad('a category is invalid');

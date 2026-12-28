@@ -42,7 +42,7 @@ Back up before you remove the app from the Home Screen, since removing it can de
 
 ## Card pictures
 
-**Scan card** flattens a photo into the card design, on the phone only. Rub over the card number before saving it: pictures are included in backup files, which are not encrypted.
+In **Add card**, **Choose your card** lists the pictures in `designs/`. A card without one uses a color. The pictures are public, so they must not show a real card number. The name on them is part of the picture.
 
 ## How bills work
 

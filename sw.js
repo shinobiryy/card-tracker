@@ -1,9 +1,10 @@
 // Keeps a copy of the app's files so it opens with no connection.
 // Change VERSION whenever any file changes, or phones keep the old copy.
-const VERSION = '10';
+const VERSION = '11';
 const PREFIX = 'card-tracker-v';
-const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'logic.js', 'db.js', 'scan.js', 'push.js', 'config.js', 'manifest.json', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'logic.js', 'db.js', 'designs.js', 'push.js', 'config.js', 'manifest.json', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 FILES.push('sample.js'); // sample
+FILES.push(...['bpi-amore-cashback', 'bpi-amore-platinum-cashback', 'bpi-gold-rewards', 'bpi-rewards-card', 'eastwest-dolce-vita-titanium-mastercard', 'eastwest-gold-mastercard', 'eastwest-gold-visa', 'eastwest-jcb-gold', 'metrobank-rewards-plus-visa', 'metrobank-travel-signature-visa', 'rcbc-flex-visa', 'rcbc-gold-mastercard', 'unionbank-rewards-visa-platinum'].map((id) => `designs/${id}.webp`));
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(PREFIX + VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))));

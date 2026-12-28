@@ -1,7 +1,7 @@
 import * as L from './logic.js';
 import { loadAll, write } from './db.js';
 import { isSample, sampleData } from './sample.js'; // sample
-import { scanCard } from './scan.js';
+import { DESIGNS, designFile } from './designs.js';
 import * as push from './push.js';
 import { HOLDER } from './config.js';
 
@@ -31,6 +31,8 @@ const newest = (a, b) => b.date.localeCompare(a.date) || b.at - a.at;
 const paidText = (e) => (e.amount ? money(e.amount) : 'Paid');
 const cardOf = (id) => data.cards.find((c) => c.id === id);
 const holder = () => data.meta.holder ?? HOLDER; // an emptied name stays empty
+// Pictures scanned with earlier versions are kept as "photo".
+const pictureOf = (c) => c.photo || (c.design ? designFile(c.design) : null);
 const digits = (c) => (c.last4 ? `•••• ${esc(c.last4)}` : '');
 
 // Data from earlier versions can hold purchases. They stay stored but are not shown.
@@ -69,7 +71,7 @@ function plastic(c) {
   const b = billOf(c);
   const pill = `<span class="pill ${b?.state || ''}">${statusText(b)}</span>`;
   const open = `<button type="button" data-act="card" data-id="${c.id}"`;
-  if (c.photo) return `${open} class="plastic photo" aria-label="${esc(c.name)}, ${statusText(b)}"><img src="${c.photo}" alt="" draggable="false"><span class="row">${pill}</span><i class="shade"></i></button>`;
+  if (pictureOf(c)) return `${open} class="plastic photo" aria-label="${esc(c.name)}, ${statusText(b)}"><img src="${pictureOf(c)}" alt="" draggable="false"><span class="row">${pill}</span><i class="shade"></i></button>`;
   return `${open} class="plastic ${c.color}">
     <span class="row"><b>${esc(c.name)}</b>${pill}</span>
     <span class="chip"></span><span class="row foot"><span>${esc(holder())}</span><span>${digits(c)}&nbsp;</span></span><i class="shade"></i></button>`;
@@ -96,7 +98,7 @@ function panelHtml(c) {
   const paid = b.state === 'paid';
   const idle = b.state === 'idle';
   const change = (text) => (b.entryId ? `<button type="button" class="link" data-act="edit-entry" data-id="${b.entryId}">${text}</button>` : text);
-  const rows = [...(c.photo ? [['Card', `${esc(c.name)} ${digits(c)}`]] : []),
+  const rows = [...(pictureOf(c) ? [['Card', `${esc(c.name)} ${digits(c)}`]] : []),
     ['Due date', `${shortDate(b.due)}${paid || idle ? '' : `<small class="${b.state === 'late' ? 'late' : ''}">${dueWhen(b)}</small>`}`],
     ['Billing dates', `${shortDate(b.from)} to ${shortDate(b.to)}${b.state === 'open' || idle ? '<small>Still running</small>' : ''}`],
     ['Balance', `<button type="button" class="link" data-act="balance">${c.balance === null || c.balance === undefined ? 'Add' : money(c.balance)}</button>`],
@@ -636,28 +638,29 @@ function openSheet(title, body, onSubmit, { action = 'Save', remove = '' } = {})
 const field = (id, label, attrs, hint = '') => `<label for="${id}">${label}<input id="${id}" name="${id}" autocomplete="off" ${attrs}>${hint ? `<small>${hint}</small>` : ''}</label>`;
 const amountValue = (cents) => (cents === null ? '' : L.typeAmount((cents / 100).toFixed(2)));
 
-let draftPhoto = null; // the picture in the open card form
-function showPhoto() {
-  $('#photo').innerHTML = draftPhoto ? `<img src="${draftPhoto}" alt="Card picture"><p class="links"><button type="button" class="link" data-act="scan">Scan again</button><button type="button" class="link" data-act="photo-remove">Remove picture</button></p>`
-    : '<button type="button" class="btn scan" data-act="scan">Scan card<small>Optional. Uses a photo as the card design.</small></button>';
-  $('#photo').parentElement.classList.toggle('pictured', Boolean(draftPhoto));
+let draft = { photo: null, design: null }; // the picture in the open card form
+function showPicture() {
+  const src = pictureOf(draft);
+  $('#picture').innerHTML = src ? `<img src="${src}" alt="${draft.design ? esc(DESIGNS[draft.design]) : 'Card picture'}"><p class="links"><button type="button" class="link" data-act="designs">Change design</button><button type="button" class="link" data-act="design-remove">Use a color instead</button></p>`
+    : '<button type="button" class="btn choose" data-act="designs">Choose your card<small>Optional. Without one, the card uses a color.</small></button>';
+  $('#picture').parentElement.classList.toggle('pictured', Boolean(src));
 }
-async function scanPhoto(file) {
-  try {
-    const picture = await scanCard(file, $('#scan'));
-    if (!picture) return;
-    draftPhoto = picture;
-    showPhoto();
-  } catch (err) {
-    console.error(err);
-    $('.error', sheet).textContent = 'Could not read that picture. Try another one.';
-  }
+function chooseDesign(id) {
+  const name = $('#name');
+  // Fills in the name, but never replaces one that was typed.
+  if (!name.value.trim() || name.value === DESIGNS[draft.design]) name.value = id ? DESIGNS[id] : '';
+  draft = { photo: null, design: id };
+  $('#banks').innerHTML = '';
+  $('#designs').hidden = true;
+  showPicture();
+  sheet.scrollTop = 0;
 }
+const designGrid = () => Object.entries(DESIGNS).map(([id, name]) => `<button type="button" data-act="design" data-id="${id}"><img src="${designFile(id)}" alt="" loading="lazy" width="1062" height="670">${name}</button>`).join('');
 
 function cardSheet(card) {
   const c = card || { name: '', last4: '', statementDay: null, dueDay: null, color: L.COLORS[data.cards.length % L.COLORS.length] };
-  draftPhoto = c.photo || null;
-  openSheet(card ? 'Edit card' : 'Add a card', `<div id="photo"></div>
+  draft = { photo: c.photo || null, design: c.design || null };
+  openSheet(card ? 'Edit card' : 'Add a card', `<div id="picture"></div><div id="designs" role="group" aria-label="Card designs" hidden>${designGrid()}</div>
     ${field('name', 'Bank or card name', `maxlength="60" autocorrect="off" spellcheck="false" value="${esc(c.name)}"`)}<div id="banks" role="group" aria-label="Suggested banks"></div>
     <div class="two">${field('statementDay', 'Billing day', `class="day" inputmode="numeric" value="${c.statementDay ?? ''}"`, 'Day the bill closes, 1 to 31')}
     ${field('dueDay', 'Due day', `class="day" inputmode="numeric" value="${c.dueDay ?? ''}"`, 'Day payment is due, 1 to 31')}
@@ -673,13 +676,13 @@ function cardSheet(card) {
     if (last4 && !/^\d{4}$/.test(last4)) return 'Enter exactly 4 digits, or leave it empty.';
     const owed = card || !text('balance') ? null : L.parseMoney(text('balance'));
     if (!card && text('balance') && owed === null) return 'Enter the balance as an amount, such as 1500.00.';
-    const saved = { opening: null, limit: null, apr: null, created: today(), paid: [], balance: null, ...card, id: card?.id || newId(), name, last4, statementDay, dueDay, color: f.get('color'), photo: draftPhoto };
+    const saved = { opening: null, limit: null, apr: null, created: today(), paid: [], balance: null, ...card, id: card?.id || newId(), name, last4, statementDay, dueDay, color: f.get('color'), ...draft };
     if (!card) saved.balance = owed;
     ui.active = saved.id;
     if (!card) ui.tab = 'manage';
     return save({ put: { cards: [saved] } }, card ? 'Card updated' : 'Card added');
   }, { remove: card ? 'delete-card' : '' });
-  showPhoto();
+  showPicture();
   sheet.dataset.id = card?.id || '';
 }
 
@@ -849,8 +852,9 @@ const actions = {
   shut: shutCard,
   'mark-paid': payNow,
   balance: balanceSheet,
-  scan: () => { $('#photo-file').value = ''; $('#photo-file').click(); },
-  'photo-remove': () => { draftPhoto = null; showPhoto(); },
+  designs: () => { $('#designs').hidden = !$('#designs').hidden; },
+  design: chooseDesign,
+  'design-remove': () => chooseDesign(null),
   unmark: () => {
     const c = cardOf(ui.active);
     const { mark } = billOf(c);
@@ -917,7 +921,6 @@ sheet.addEventListener('submit', async (ev) => {
     else $('.error', sheet).textContent = result || 'Could not save. Try again.';
   } finally { busy = false; }
 });
-$('#photo-file').addEventListener('change', (ev) => { if (ev.target.files[0]) scanPhoto(ev.target.files[0]); });
 $('#import-file').addEventListener('change', (ev) => { if (ev.target.files[0]) importBackup(ev.target.files[0]); });
 // Coming back to the app: the date may have changed, or another tab saved something.
 document.addEventListener('visibilitychange', async () => {

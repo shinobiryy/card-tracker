@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../logic.js';
-import { findCard, flatten, lieDown, mapper } from '../scan.js';
+import { existsSync, readFileSync } from 'node:fs';
+import { DESIGNS, designFile } from '../designs.js';
 import { sampleData } from '../sample.js';
 
-const card = { id: 'c1', name: 'Visa', last4: '1234', opening: 10000, limit: 500000, apr: 24, statementDay: 10, dueDay: 5, color: 'plum', created: '2026-01-01', balance: null, photo: null };
+const card = { id: 'c1', name: 'Visa', last4: '1234', opening: 10000, limit: 500000, apr: 24, statementDay: 10, dueDay: 5, color: 'plum', created: '2026-01-01', balance: null, photo: null, design: null };
 let n = 0;
 const entry = (type, amount, date, extra = {}) => ({ id: `e${++n}`, cardId: 'c1', type, amount, date, note: '', categoryId: null, at: n, ...extra });
 
@@ -165,39 +166,15 @@ test('bank suggestions', () => {
   for (const k of ['', '  ', 'BDO', 'xyz', 'my wallet', 'BDO Gold', 'citi', 'hsbc']) assert.deepEqual(L.suggestBanks(k), [], k);
 });
 
-// A made-up photo: a card with four colored quarters on a noisy table.
-function photo(quad, w = 240, h = 180, table = 200) {
-  const round = (u, v) => { // corners like a real card's
-    const x = Math.min(u, 1 - u) * 85.6; const y = Math.min(v, 1 - v) * 54;
-    return x < 3.2 && y < 3.2 && Math.hypot(3.2 - x, 3.2 - y) > 3.2;
-  };
-  const img = { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
-  for (let i = 0; i < w * h; i++) { const n = table + ((i * 7919) % 13); img.data.set([n, n, n - 10, 255], i * 4); }
-  const map = mapper(quad);
-  const colors = [[180, 20, 20], [20, 140, 40], [20, 40, 170], [120, 90, 10]];
-  for (let v = 0; v < 1; v += 0.002) for (let u = 0; u < 1; u += 0.002) {
-    if (round(u, v)) continue;
-    const p = map(u, v);
-    img.data.set(colors[(v > 0.5 ? 2 : 0) + (u > 0.5 ? 1 : 0)], ((p.y | 0) * w + (p.x | 0)) * 4);
+test('every design has its picture and is kept for offline use', () => {
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  for (const id of Object.keys(DESIGNS)) {
+    assert(existsSync(new URL(`../${designFile(id)}`, import.meta.url)), id);
+    assert(sw.includes(`'${id}'`), id);
   }
-  return img;
-}
-const pt = (x, y) => ({ x, y });
-
-test('scan finds a tilted card and flattens it', () => {
-  const real = [pt(40, 45), pt(205, 32), pt(214, 138), pt(33, 146)];
-  const img = photo(real);
-  const q = findCard(img);
-  q.forEach((p, i) => assert(Math.hypot(p.x - real[i].x, p.y - real[i].y) < 2, `corner ${i}: ${p.x},${p.y}`));
-  const out = flatten(img, q, { width: 80, height: 50, data: new Uint8ClampedArray(80 * 50 * 4) });
-  const at = (x, y) => [...out.data.slice((y * 80 + x) * 4, (y * 80 + x) * 4 + 3)];
-  assert.deepEqual([at(10, 8), at(70, 8), at(10, 42), at(70, 42)], [[180, 20, 20], [20, 140, 40], [20, 40, 170], [120, 90, 10]]);
-});
-
-test('scan gives up on an empty table and lays an upright card down', () => {
-  assert.equal(findCard(photo([pt(5, 5), pt(9, 5), pt(9, 8), pt(5, 8)])), null);
-  const up = [pt(0, 0), pt(50, 0), pt(50, 80), pt(0, 80)];
-  assert.deepEqual(lieDown(up), [pt(0, 80), pt(0, 0), pt(50, 0), pt(50, 80)]);
+  const file = (design) => JSON.stringify(L.makeBackup({ cards: [{ ...card, paid: [], design }], entries: [], categories: [] }, '2026-03-20T00:00:00.000Z'));
+  assert.equal(L.readBackup(file('bpi-gold-rewards')).cards[0].design, 'bpi-gold-rewards');
+  for (const bad of ['../x', 'toString', 5]) assert.throws(() => L.readBackup(file(bad)));
 });
 
 test('alerts come 15, 10, 5, 2 and 1 days before, and stop once paid', () => {
