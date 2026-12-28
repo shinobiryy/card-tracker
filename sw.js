@@ -1,8 +1,9 @@
 // Keeps a copy of the app's files so it opens with no connection.
 // Change VERSION whenever any file changes, or phones keep the old copy.
-const VERSION = '4';
+const VERSION = '5';
 const PREFIX = 'card-tracker-v';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'logic.js', 'db.js', 'manifest.json', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+FILES.push('sample.js'); // sample
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(PREFIX + VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))));

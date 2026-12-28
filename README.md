@@ -32,14 +32,14 @@ Back up before you remove the app from the Home Screen, since removing it can de
 
 - Swipe up or down through the cards. Tap one to open it.
 - To go back, pull the card down or double tap it.
-- **Add** creates a card or a payment.
+- **Add** creates a card. Each card lists its payments; tap one to edit or delete it.
+- Sample cards are temporary. Remove them or bring them back in **Settings**. They are left out of backups.
 - A dot on **Settings** means it is time to back up.
 
 ## How bills work
 
 - **Billing day** is the day a bill closes. **Due day** is when it must be paid. The billing dates shown run from the day after one bill closes to the day the next one does.
 - **Mark as paid** covers that one bill. The next bill starts unpaid. The amount is optional.
-- **Add > Payment** does the same for the bill that is waiting on the card you pick. Payments dated before that bill closed are only kept as history.
 - A bill is late if its due date passed with no payment recorded.
 - Amounts are in Philippine pesos.
 

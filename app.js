@@ -1,5 +1,6 @@
 import * as L from './logic.js';
 import { loadAll, write } from './db.js';
+import { isSample, sampleData } from './sample.js'; // sample
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const view = $('#view');
@@ -14,7 +15,7 @@ const standalone = matchMedia('(display-mode: standalone)').matches || navigator
 const isIPhone = /iPhone|iPad|iPod/.test(navigator.userAgent);
 
 let data = { cards: [], entries: [], categories: [], meta: {} };
-let ui = { tab: 'manage', active: null, open: false, search: '', limit: 100 };
+let ui = { tab: 'manage', active: null, open: false };
 let persisted = null;
 let submit = null; // handler for the open sheet
 
@@ -33,6 +34,7 @@ const digits = (c) => (c.last4 ? `•••• ${esc(c.last4)}` : '');
 
 // Data from earlier versions can hold purchases. They stay stored but are not shown.
 const payments = () => data.entries.filter((e) => e.type === 'payment');
+const realCards = () => data.cards.filter((c) => !isSample(c.id)); // sample cards are never backed up
 const billOf = (c) => L.currentBill(c, data.entries, today());
 
 function dueWhen(b) {
@@ -56,7 +58,7 @@ const sortedCards = () => data.cards.map((c) => ({ c, due: billOf(c)?.due || '9'
 // ---------- views ----------
 const backupDue = () => {
   const last = data.meta.lastBackup;
-  return data.cards.length > 0 && (!last || Date.now() - Date.parse(last) > 30 * 86400000);
+  return realCards().length > 0 && (!last || Date.now() - Date.parse(last) > 30 * 86400000);
 };
 const installNote = () => (isIPhone && !standalone ? `<p class="notice"><b>Add this to your Home Screen first.</b> In Safari, tap Share, then Add to Home Screen, and use the new icon.
   Data typed here in Safari may not carry over.</p>` : '');
@@ -79,6 +81,9 @@ function manageView() {
     <div id="panel"></div></section>`;
 }
 
+const paymentRow = (e) => `<button type="button" class="entry" data-act="edit-entry" data-id="${e.id}">
+  <span>${shortDate(e.date)}${e.note ? `<small>${esc(e.note)}</small>` : ''}</span><b class="amt">${paidText(e)}</b></button>`;
+
 function panelHtml(c) {
   const b = billOf(c);
   const links = `<p class="links">${b ? '<button type="button" class="link" data-act="calendar">Remind me</button>' : ''}<button type="button" class="link" data-act="edit-card">Edit card</button></p>`;
@@ -90,9 +95,9 @@ function panelHtml(c) {
   const main = b.state === 'late' || b.state === 'due' ? '<button type="button" class="btn primary wide" data-act="mark-paid">Mark as paid</button>'
     : b.state === 'paid' ? `<p class="paid"><b>✓ This bill is paid</b>${b.mark ? '<button type="button" class="link" data-act="unmark">Undo</button>' : ''}</p>`
       : `<p class="quiet center">This bill is not out yet. It closes ${shortDate(b.to)}.</p>`;
-  const past = payments().filter((e) => e.cardId === c.id).sort(newest).slice(0, 6);
+  const past = payments().filter((e) => e.cardId === c.id).sort(newest).slice(0, 24);
   return `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${main}${links}${back}
-    ${past.length ? `<h3>Payments</h3><dl>${past.map((e) => `<dt>${shortDate(e.date)}</dt><dd class="light">${paidText(e)}</dd>`).join('')}</dl>` : ''}`;
+    ${past.length ? `<h3>Payments</h3>${past.map(paymentRow).join('')}` : ''}`;
 }
 
 // ---------- 3D card stack ----------
@@ -266,35 +271,11 @@ view.addEventListener('pointerup', endPull);
 view.addEventListener('pointercancel', endPull);
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !sheet.open) shutCard(); });
 
-function entryRow(e) {
-  return `<button type="button" class="entry" data-act="edit-entry" data-id="${e.id}">
-    <span><b>${esc(cardOf(e.cardId)?.name || '')}</b>${e.note ? `<small>${esc(e.note)}</small>` : ''}</span><span class="amt">${paidText(e)}</span></button>`;
-}
-
-function entryList(entries) {
-  if (!entries.length) return '<p class="quiet">No matches.</p>';
-  const sorted = [...entries].sort(newest);
-  let html = '';
-  let day = '';
-  for (const e of sorted.slice(0, ui.limit)) {
-    if (e.date !== day) { day = e.date; html += `<h3>${day === today() ? 'Today' : shortDate(day)}</h3>`; }
-    html += entryRow(e);
-  }
-  if (sorted.length > ui.limit) html += `<p><button type="button" class="btn" data-act="more">Show more (${sorted.length - ui.limit} left)</button></p>`;
-  return `<div class="entries">${html}</div>`;
-}
-
-const matching = () => {
-  const q = ui.search.trim().toLowerCase();
-  return payments().filter((e) => !q || [e.note, cardOf(e.cardId)?.name, amountValue(e.amount)].some((s) => (s || '').toLowerCase().includes(q)));
-};
-
-function recordView() {
-  if (!payments().length) return '<section class="body empty"><h1>No payments yet</h1><p>Open a card and tap Mark as paid, or tap Add.</p></section>';
-  return `<h1 class="sr">Record</h1><section class="body">
-    ${payments().length > 10 ? `<input id="search" type="search" placeholder="Search" aria-label="Search" value="${esc(ui.search)}">` : ''}
-    <div id="results">${entryList(matching())}</div></section>`;
-}
+// sample
+const sampleSettings = () => `<h2>Sample cards (temporary)</h2><p>Made-up cards for testing. Your own cards are not affected.</p>
+    <p class="actions"><button type="button" class="btn" data-act="sample-remove" ${data.cards.some((c) => isSample(c.id)) ? '' : 'disabled'}>Remove sample cards</button>
+    <button type="button" class="btn" data-act="sample-add">Bring back sample cards</button></p>`;
+const sampleIds = () => ({ cards: data.cards.filter((c) => isSample(c.id)).map((c) => c.id), entries: data.entries.filter((e) => isSample(e.cardId)).map((e) => e.id) });
 
 function settingsView() {
   const last = data.meta.lastBackup;
@@ -303,13 +284,12 @@ function settingsView() {
     <p>${last ? `Last backup: ${shortDate(L.toIso(new Date(last)))}. ` : ''}The file is not encrypted, so keep it somewhere private.</p>
     <p class="actions"><button type="button" class="btn primary" data-act="export">Back up now</button><button type="button" class="btn" data-act="import">Restore a backup</button></p>
     <h2>Storage</h2><p>${persisted ? 'Protected storage is on. The system should not clear your data to free up space.' : 'Protected storage has not been granted, so the system could clear your data if space runs low. Back up regularly.'}</p>
-    <p>Removing the app from your Home Screen can delete everything in it. Back up first.</p></section>`;
+    <p>Removing the app from your Home Screen can delete everything in it. Back up first.</p>${sampleSettings()}</section>`;
 }
 
 function render() {
   if (!cardOf(ui.active)) { ui.active = null; ui.open = false; }
-  if (payments().length <= 10) ui.search = '';
-  view.innerHTML = { manage: manageView, record: recordView, settings: settingsView }[ui.tab]();
+  view.innerHTML = { manage: manageView, settings: settingsView }[ui.tab]();
   for (const b of document.querySelectorAll('#tabs [data-act=tab]')) {
     if (b.dataset.id === ui.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
@@ -318,7 +298,7 @@ function render() {
 }
 
 function go(change) {
-  Object.assign(ui, { limit: 100, open: false }, change);
+  Object.assign(ui, { open: false }, change);
   render();
   scrollTo(0, 0);
 }
@@ -406,26 +386,17 @@ function relink(entryId, entry) {
     ...c,
     paid: c.paid.flatMap((m) => {
       if (m.entryId !== entryId) return [m];
-      return entry && entry.cardId === c.id ? [{ ...m, on: entry.date }] : [];
+      return entry ? [{ ...m, on: entry.date }] : [];
     }),
   }));
 }
 
-function addSheet() {
-  sheet.innerHTML = `<h2 id="sheet-title">Add</h2><div class="menu"><button type="button" class="btn" data-act="new-card">Card</button>
-    ${data.cards.length ? '<button type="button" class="btn" data-act="new-entry">Payment</button>' : ''}
-    <button type="button" class="link" data-act="close">Cancel</button></div>`;
-  sheet.showModal();
-}
-
-// One form for all three: marking the open card's bill as paid, adding a payment
-// from the Add menu, and editing a payment.
-function paymentSheet({ entry, marking } = {}) {
-  const e = entry || { cardId: ui.active || data.meta.lastCard, amount: null, date: today(), note: '' };
-  const cardField = marking ? `<p>${esc(cardOf(e.cardId).name)}, due ${shortDate(billOf(cardOf(e.cardId)).due)}</p>`
-    : `<label for="cardId">Card<select id="cardId" name="cardId">${[...data.cards].sort(byName).map((c) => `<option value="${c.id}" ${c.id === e.cardId ? 'selected' : ''}>${esc(c.name)} ${esc(c.last4)}</option>`).join('')}</select></label>`;
-  const title = entry ? 'Edit payment' : marking ? 'Mark as paid' : 'Add payment';
-  openSheet(title, `${cardField}
+// Marks the open card's bill as paid, or edits one of its payments.
+function paymentSheet(entry) {
+  const card = cardOf(entry?.cardId || ui.active);
+  const b = billOf(card);
+  const e = entry || { amount: null, date: today(), note: '' };
+  openSheet(entry ? 'Edit payment' : 'Mark as paid', `<p>${esc(card.name)}${entry ? '' : `, due ${shortDate(b.due)}`}</p>
     ${field('amount', 'Amount paid', `class="amount" inputmode="decimal" placeholder="₱0.00" value="${amountValue(e.amount)}"`, 'Optional')}
     ${field('date', 'Date paid', `type="date" max="${today()}" value="${e.date}"`)}
     ${field('note', 'Note', `maxlength="120" value="${esc(e.note)}"`, 'Optional')}`, (f) => {
@@ -435,20 +406,13 @@ function paymentSheet({ entry, marking } = {}) {
     if (text && !(amount > 0)) return 'Enter an amount above zero, such as 1500.00, or leave it empty.';
     if (!L.isDate(date)) return 'Pick a date.';
     if (date > today()) return 'The date cannot be in the future.';
-    const cardId = f.get('cardId') || e.cardId;
-    const saved = { type: 'payment', categoryId: null, at: Date.now(), ...entry, id: entry?.id || newId(), cardId, amount, date, note: f.get('note').trim() };
-    const meta = [{ id: 'lastCard', value: cardId }];
-    if (entry) return save({ put: { entries: [saved], cards: relink(entry.id, saved), meta } }, 'Payment updated');
-    // Settles the bill that is waiting, unless the payment is older than that bill.
-    const card = cardOf(cardId);
-    const b = billOf(card);
-    const settles = marking || (b && ['late', 'due'].includes(b.state) && date > b.to);
-    const cards = settles ? [{ ...card, paid: [...(card.paid || []), { due: b.due, on: date, entryId: saved.id }] }] : [];
-    return save({ put: { entries: [saved], cards, meta } }, settles ? `Bill due ${shortDate(b.due)} is paid` : 'Payment added',
-      () => save({ put: { cards: settles ? [card] : [] }, del: { entries: [saved.id] } }, 'Payment removed'));
-  }, { action: marking ? 'Mark as paid' : 'Save', remove: entry ? 'delete-entry' : '' });
+    const saved = { type: 'payment', categoryId: null, at: Date.now(), ...entry, id: entry?.id || newId(), cardId: card.id, amount, date, note: f.get('note').trim() };
+    if (entry) return save({ put: { entries: [saved], cards: relink(entry.id, saved) } }, 'Payment updated');
+    const marked = { ...card, paid: [...(card.paid || []), { due: b.due, on: date, entryId: saved.id }] };
+    return save({ put: { entries: [saved], cards: [marked] } }, `Bill due ${shortDate(b.due)} is paid`,
+      () => save({ put: { cards: [card] }, del: { entries: [saved.id] } }, 'Marked as not paid'));
+  }, { action: entry ? 'Save' : 'Mark as paid', remove: entry ? 'delete-entry' : '' });
   sheet.dataset.id = entry?.id || '';
-  if (!entry && !marking) $('#amount').focus();
 }
 
 // ---------- files ----------
@@ -476,7 +440,7 @@ async function shareOrDownload(file) {
 
 async function exportBackup() {
   const now = new Date().toISOString();
-  const file = new File([JSON.stringify(L.makeBackup(data, now), null, 1)], `card-tracker-${today()}.json`, { type: 'application/json' });
+  const file = new File([JSON.stringify(L.makeBackup({ ...data, cards: realCards(), entries: data.entries.filter((e) => !isSample(e.cardId)) }, now), null, 1)], `card-tracker-${today()}.json`, { type: 'application/json' });
   if (!await shareOrDownload(file)) { toast('Backup cancelled.'); return; }
   await save({ put: { meta: [{ id: 'lastBackup', value: now }] } }, 'Backup file created. Check that it saved.');
 }
@@ -484,8 +448,9 @@ async function exportBackup() {
 async function importBackup(file) {
   let b;
   try { b = L.readBackup(await file.text()); } catch (err) { toast(err.message); return; }
-  const n = (d) => d.entries.filter((e) => e.type === 'payment').length;
-  const count = (d) => `${d.cards.length} card${d.cards.length === 1 ? '' : 's'} and ${n(d)} payment${n(d) === 1 ? '' : 's'}`;
+  const n = (d) => d.entries.filter((e) => e.type === 'payment' && !isSample(e.cardId)).length;
+  const c = (d) => d.cards.filter((x) => !isSample(x.id)).length;
+  const count = (d) => `${c(d)} card${c(d) === 1 ? '' : 's'} and ${n(d)} payment${n(d) === 1 ? '' : 's'}`;
   openSheet('Restore this backup?', `<p>The file${b.exportedAt ? ` from ${shortDate(L.toIso(new Date(b.exportedAt)))}` : ''} has ${count(b)}.</p>
     <p>It replaces everything on this device now: ${count(data)}.</p>`, () => {
     const old = { ...data, lastBackup: data.meta.lastBackup };
@@ -508,9 +473,7 @@ const actions = {
   tab: (id) => go({ tab: id }),
   card: tapCard,
   shut: shutCard,
-  add: addSheet,
-  more: () => { ui.limit += 100; render(); },
-  'mark-paid': () => paymentSheet({ marking: true }),
+  'mark-paid': () => paymentSheet(),
   unmark: () => {
     const c = cardOf(ui.active);
     const { mark } = billOf(c);
@@ -521,8 +484,9 @@ const actions = {
   close: () => sheet.close(),
   'new-card': () => cardSheet(),
   'edit-card': () => cardSheet(cardOf(ui.active)),
-  'new-entry': () => paymentSheet(),
-  'edit-entry': (id) => paymentSheet({ entry: data.entries.find((e) => e.id === id) }),
+  'edit-entry': (id) => paymentSheet(data.entries.find((e) => e.id === id)),
+  'sample-remove': () => save({ del: sampleIds() }, 'Sample cards removed'), // sample
+  'sample-add': () => save({ del: sampleIds(), put: sampleData(today()) }, 'Sample cards are in Manage'), // sample
   export: exportBackup,
   import: () => { $('#import-file').value = ''; $('#import-file').click(); },
   calendar: calendarSheet,
@@ -537,7 +501,7 @@ const actions = {
     const c = cardOf(sheet.dataset.id);
     const mine = data.entries.filter((e) => e.cardId === c.id);
     const n = mine.filter((e) => e.type === 'payment').length;
-    openSheet(`Delete ${esc(c.name)}?`, `<p>This also deletes its ${n} payment${n === 1 ? '' : 's'} in Record.</p>`,
+    openSheet(`Delete ${esc(c.name)}?`, `<p>This also deletes its ${n} payment${n === 1 ? '' : 's'}.</p>`,
       () => save({ del: { cards: [c.id], entries: mine.map((e) => e.id) } }, 'Card deleted', () => save({ put: { cards: [c], entries: mine } }, 'Card restored')), { action: 'Delete card' });
   },
 };
@@ -557,16 +521,10 @@ sheet.addEventListener('submit', async (ev) => {
     else $('.error', sheet).textContent = result || 'Could not save. Try again.';
   } finally { busy = false; }
 });
-view.addEventListener('input', (ev) => {
-  if (ev.target.id === 'search') ui.search = ev.target.value;
-  else return;
-  ui.limit = 100;
-  $('#results').innerHTML = entryList(matching());
-});
 $('#import-file').addEventListener('change', (ev) => { if (ev.target.files[0]) importBackup(ev.target.files[0]); });
 // Coming back to the app: the date may have changed, or another tab saved something.
 document.addEventListener('visibilitychange', async () => {
-  if (document.hidden || sheet.open || document.activeElement?.id === 'search') return;
+  if (document.hidden || sheet.open) return;
   try { data = await loadAll(); render(); } catch (err) { console.error(err); }
 });
 
@@ -576,6 +534,10 @@ addEventListener('resize', () => { clearTimeout(resizing); resizing = setTimeout
 async function start() {
   try {
     data = await loadAll();
+    if (!data.meta.sampleShown) { // sample: fills Manage once, on the first open
+      await write({ put: { ...sampleData(today()), meta: [{ id: 'sampleShown', value: true }] } });
+      data = await loadAll();
+    }
     const more = L.upgrade(data, newId);
     if (more.cards.length) {
       await write({ put: more });

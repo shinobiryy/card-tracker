@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../logic.js';
+import { sampleData } from '../sample.js';
 
 const card = { id: 'c1', name: 'Visa', last4: '1234', opening: 10000, limit: 500000, apr: 24, statementDay: 10, dueDay: 5, color: 'plum', created: '2026-01-01' };
 let n = 0;
@@ -112,4 +113,14 @@ test('calendar', () => {
   assert.match(ics, /SUMMARY:A\\, B payment due/);
   assert.match(ics, /DTSTAMP:20261228T100000Z/);
   assert.match(L.makeCalendar({ ...card, dueDay: 30 }, '2026-12-28', '2026-12-28T10:00:00.000Z'), /BYMONTHDAY=28,29,30;BYSETPOS=-1/);
+});
+
+test('sample cards show every situation on any day', () => {
+  for (let i = 0; i < 800; i++) {
+    const day = L.addDays('2026-01-01', i);
+    const { cards, entries } = sampleData(day);
+    const states = cards.map((c) => L.currentBill(c, entries, day).state);
+    assert.deepEqual(states, ['late', 'due', 'paid', 'due', 'open'], day);
+    L.readBackup(JSON.stringify(L.makeBackup({ cards, entries, categories: [] }, `${day}T00:00:00.000Z`)));
+  }
 });

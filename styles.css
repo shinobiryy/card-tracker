@@ -32,6 +32,7 @@ button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; touch-action: manipulation; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .btn { min-height: 44px; padding: 8px 18px; border-radius: 22px; border: 1px solid var(--line); background: var(--field); font-weight: 600; }
+.btn:disabled { opacity: .45; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .btn.danger { color: var(--accent); background: none; margin-left: auto; }
 .link { background: none; border: 0; padding: 10px 0; min-height: 44px; color: var(--accent); font-weight: 600; text-align: left; }
@@ -83,11 +84,6 @@ button { cursor: pointer; touch-action: manipulation; }
 .hint { font-size: 14px; }
 p.paid { display: flex; align-items: center; justify-content: space-between; min-height: 52px; padding: 0 18px; border-radius: 26px; background: light-dark(#e2f3e9, #15382a); color: light-dark(#17583a, #9be3bd); }
 p.paid .link { color: inherit; text-decoration: underline; }
-.menu { display: grid; gap: 10px; }
-.menu .btn { min-height: 60px; border-radius: 18px; font-size: 17px; }
-.menu small { display: block; font-size: 14px; font-weight: 400; color: var(--quiet); }
-.menu .link { text-align: center; }
-
 .notice { background: var(--field); border-radius: 14px; padding: 12px 14px; font-size: 15px; }
 
 .entry {
