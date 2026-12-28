@@ -138,6 +138,8 @@ fieldset span { display: grid; place-items: center; min-height: 44px; padding: 0
 .swatches input:checked + span { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--ink); }
 fieldset input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 3px; }
 
+#banks { display: flex; flex-wrap: wrap; gap: 8px; }
+#banks:not(:empty) { margin: -4px 0 14px; }
 .error { color: var(--accent); font-weight: 600; min-height: 1.5em; margin: 0; }
 
 #toast {

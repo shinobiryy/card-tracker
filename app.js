@@ -353,14 +353,14 @@ function openSheet(title, body, onSubmit, { action = 'Save', remove = '' } = {})
   if (!sheet.open) sheet.showModal();
 }
 const field = (id, label, attrs, hint = '') => `<label for="${id}">${label}<input id="${id}" name="${id}" autocomplete="off" ${attrs}>${hint ? `<small>${hint}</small>` : ''}</label>`;
-const amountValue = (cents) => (cents === null || cents === undefined ? '' : (cents / 100).toFixed(2));
+const amountValue = (cents) => (cents === null ? '' : L.typeAmount((cents / 100).toFixed(2)));
 
 function cardSheet(card) {
   const c = card || { name: '', last4: '', statementDay: null, dueDay: null, color: L.COLORS[data.cards.length % L.COLORS.length] };
   openSheet(card ? 'Edit card' : 'Add a card', `
-    ${field('name', 'Card name', `maxlength="60" value="${esc(c.name)}"`)}
-    <div class="two">${field('statementDay', 'Billing day', `inputmode="numeric" maxlength="2" value="${c.statementDay ?? ''}"`, 'Day the bill closes, 1 to 31')}
-    ${field('dueDay', 'Due day', `inputmode="numeric" maxlength="2" value="${c.dueDay ?? ''}"`, 'Day payment is due, 1 to 31')}
+    ${field('name', 'Bank or card name', `maxlength="60" autocorrect="off" spellcheck="false" value="${esc(c.name)}"`)}<div id="banks" role="group" aria-label="Suggested banks"></div>
+    <div class="two">${field('statementDay', 'Billing day', `class="day" inputmode="numeric" value="${c.statementDay ?? ''}"`, 'Day the bill closes, 1 to 31')}
+    ${field('dueDay', 'Due day', `class="day" inputmode="numeric" value="${c.dueDay ?? ''}"`, 'Day payment is due, 1 to 31')}
     </div>${field('last4', 'Last 4 digits', `inputmode="numeric" maxlength="4" value="${esc(c.last4)}"`, 'Optional')}
     <fieldset class="swatches"><legend>Color</legend>${L.COLORS.map((k) => `<label><input type="radio" name="color" value="${k}" ${k === c.color ? 'checked' : ''}><span class="${k}">${k}</span></label>`).join('')}</fieldset>`,
   async (f) => {
@@ -414,6 +414,52 @@ function paymentSheet(entry) {
   }, { action: entry ? 'Save' : 'Mark as paid', remove: entry ? 'delete-entry' : '' });
   sheet.dataset.id = entry?.id || '';
 }
+
+// Adds commas as an amount is typed and keeps the cursor beside the same digit.
+function formatAmount(el, ev) {
+  let text = el.value;
+  let at = el.selectionStart;
+  // Some keypads type a comma for the decimal point.
+  if (ev.data === ',' && !text.includes('.')) text = `${text.slice(0, at - 1)}.${text.slice(at)}`;
+  // Deleting a comma deletes the digit before it, or the comma would just return.
+  if (ev.inputType === 'deleteContentBackward' && L.typeAmount(text) === el.dataset.last) {
+    text = text.slice(0, at - 1) + text.slice(at);
+    at -= 1;
+  }
+  const after = text.slice(at).replace(/[^\d.]/g, '').length;
+  const next = L.typeAmount(text);
+  let pos = next.length;
+  for (let left = after; left > 0 && pos > 0; pos--) if (next[pos - 1] !== ',') left--;
+  el.value = next;
+  el.dataset.last = next;
+  el.setSelectionRange(pos, pos);
+}
+
+function showBanks(text) {
+  $('#banks').innerHTML = L.suggestBanks(text).map((b) => `<button type="button" class="btn" data-act="bank" data-id="${b}">${b}</button>`).join('');
+}
+
+sheet.addEventListener('input', (ev) => {
+  const el = ev.target;
+  if (el.id === 'name') showBanks(el.value);
+  else if (el.classList.contains('amount')) formatAmount(el, ev);
+  else if (el.classList.contains('day')) {
+    // Refuses any key that would make a day outside 1 to 31.
+    if (L.isDayText(el.value)) el.dataset.last = el.value;
+    else el.value = el.dataset.last ?? '';
+  } else if (el.id === 'last4') el.value = el.value.replace(/\D/g, '');
+});
+sheet.addEventListener('focusin', (ev) => {
+  const el = ev.target;
+  if (el.matches('.day, .amount')) el.dataset.last = el.value;
+  if (el.matches('input:not(#name)') && $('#banks')) $('#banks').innerHTML = '';
+});
+sheet.addEventListener('focusout', (ev) => {
+  const el = ev.target;
+  if (!el.matches('.amount')) return;
+  const cents = el.value ? L.parseMoney(el.value) : null;
+  if (cents !== null) el.value = amountValue(cents); // finishes with .00
+});
 
 // ---------- files ----------
 function download(file) {
@@ -482,6 +528,7 @@ const actions = {
       () => save({ put: { cards: [c], entries: entry ? [entry] : [] } }, 'Marked as paid'));
   },
   close: () => sheet.close(),
+  bank: (name) => { $('#name').value = name; $('#banks').innerHTML = ''; $('#statementDay').focus(); },
   'new-card': () => cardSheet(),
   'edit-card': () => cardSheet(cardOf(ui.active)),
   'edit-entry': (id) => paymentSheet(data.entries.find((e) => e.id === id)),

@@ -42,6 +42,50 @@ export function parseMoney(text) {
   return neg && cents ? -cents : cents;
 }
 
+// Adds commas while an amount is being typed: "12000000.5" -> "12,000,000.5".
+export function typeAmount(text) {
+  const [whole, ...rest] = String(text).replace(/[^\d.]/g, '').split('.');
+  const digits = whole.replace(/^0+(?=\d)/, '').slice(0, 9);
+  const commas = digits.replace(/\B(?=(\d{3})+$)/g, ',');
+  return rest.length ? `${commas || '0'}.${rest.join('').slice(0, 2)}` : commas;
+}
+
+// A day being typed: empty, or 1 to 31.
+export const isDayText = (text) => /^([1-9]|[12]\d|3[01])?$/.test(text);
+
+export const BANKS = ['EastWest', 'Metrobank', 'RCBC', 'BDO', 'UnionBank', 'Atome', 'Salmon', 'ChinaBank', 'Land Bank', 'Security Bank', 'PNB', 'GoTyme'];
+
+// Number of single-letter slips between two words, counting swapped neighbors as one.
+function slips(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 0; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+
+// Banks close to what is being typed, best match first. Nothing when none is close.
+export function suggestBanks(text) {
+  const plain = (t) => t.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const q = plain(text);
+  if (!q || BANKS.includes(text.trim())) return [];
+  const score = (bank) => {
+    const b = plain(bank);
+    if (b.startsWith(q)) return 0;
+    if (q.length >= 3 && b.includes(q)) return 1;
+    const allowed = q.length >= 6 ? 2 : q.length >= 3 ? 1 : 0;
+    if (!allowed) return 9;
+    // Compare with the start of the name, since the word may be unfinished.
+    const best = Math.min(...[-1, 0, 1].map((n) => slips(q, b.slice(0, Math.max(1, q.length + n)))));
+    return best <= allowed ? 1 + best : 9;
+  };
+  return BANKS.map((bank) => [score(bank), bank]).filter(([n]) => n < 9).sort((x, y) => x[0] - y[0]).slice(0, 4).map(([, bank]) => bank);
+}
+
 export function fmtMoney(cents) {
   const s = (Math.abs(cents) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return `${cents < 0 ? '-' : ''}₱${s}`;

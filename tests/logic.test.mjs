@@ -124,3 +124,23 @@ test('sample cards show every situation on any day', () => {
     L.readBackup(JSON.stringify(L.makeBackup({ cards, entries, categories: [] }, `${day}T00:00:00.000Z`)));
   }
 });
+
+test('amounts get commas while typing', () => {
+  const cases = { '': '', '1': '1', '1234': '1,234', '12000000': '12,000,000', '12000000.00': '12,000,000.00', '1,2345': '12,345',
+    '5.': '5.', '.5': '0.5', '1.239': '1.23', '1.2.3': '1.23', '007': '7', '0': '0', '₱1,500.50': '1,500.50', 'abc': '', '1234567890': '123,456,789' };
+  for (const [k, v] of Object.entries(cases)) assert.equal(L.typeAmount(k), v, k);
+  assert.equal(L.parseMoney('12,000,000.00'), 1200000000);
+});
+
+test('days accept only 1 to 31', () => {
+  for (let i = 1; i <= 31; i++) assert(L.isDayText(String(i)));
+  for (const k of ['0', '00', '05', '32', '40', '99', '311', 'a', '-1', '1.']) assert(!L.isDayText(k), k);
+});
+
+test('bank suggestions', () => {
+  const first = { bd: 'BDO', bdo: 'BDO', east: 'EastWest', 'east west': 'EastWest', metor: 'Metrobank', metrobnk: 'Metrobank', landbank: 'Land Bank', unoin: 'UnionBank',
+    chna: 'ChinaBank', securty: 'Security Bank', gotime: 'GoTyme', atom: 'Atome', samlon: 'Salmon', rcb: 'RCBC', pn: 'PNB' };
+  for (const [k, v] of Object.entries(first)) assert.equal(L.suggestBanks(k)[0], v, k);
+  assert.deepEqual(L.suggestBanks('s'), ['Salmon', 'Security Bank']);
+  for (const k of ['', '  ', 'BDO', 'xyz', 'my wallet', 'BDO Gold', 'citi', 'hsbc']) assert.deepEqual(L.suggestBanks(k), [], k);
+});
