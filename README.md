@@ -23,10 +23,17 @@ Each phone has its own separate data.
 
 ## Back up
 
-**Settings (gear icon) > Back up now** creates a file. Save it to Files, then keep a copy off the phone. The file is not encrypted.
+**Settings > Back up now** creates a file. Save it to Files, then keep a copy off the phone. The file is not encrypted.
 **Restore a backup** replaces everything on that device.
 
 Back up before you remove the app from the Home Screen, since removing it can delete the data.
+
+## Getting around
+
+- Swipe up or down through the cards. Tap one to open it.
+- To go back, pull the card down or double tap it.
+- **Add** creates a card, a payment or a purchase.
+- A dot on **Settings** means it is time to back up.
 
 ## How bills work
 

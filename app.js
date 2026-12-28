@@ -14,7 +14,7 @@ const standalone = matchMedia('(display-mode: standalone)').matches || navigator
 const isIPhone = /iPhone|iPad|iPod/.test(navigator.userAgent);
 
 let data = { cards: [], entries: [], categories: [], meta: {} };
-let ui = { tab: 'manage', active: null, search: '', limit: 100 };
+let ui = { tab: 'manage', active: null, open: false, search: '', limit: 100 };
 let persisted = null;
 let submit = null; // handler for the open sheet
 
@@ -52,63 +52,46 @@ const sortedCards = () => data.cards.map((c) => ({ c, due: billOf(c)?.due || '9'
   .sort((a, b) => a.due.localeCompare(b.due) || byName(a.c, b.c)).map(({ c }) => c);
 
 // ---------- views ----------
-function banners() {
-  let html = '';
-  if (isIPhone && !standalone) {
-    html += `<div class="notice"><p><strong>Add this to your Home Screen first.</strong> In Safari, tap Share, then Add to Home Screen, and use the new icon.
-      Data typed here in Safari may not carry over.</p></div>`;
-  }
+const backupDue = () => {
   const last = data.meta.lastBackup;
-  if (data.cards.length && (!last || Date.now() - Date.parse(last) > 30 * 86400000)) {
-    html += `<div class="notice"><p>${last ? 'Your last backup is over 30 days old.' : 'You have no backup yet.'}</p>
-      <button type="button" class="btn" data-act="export">Back up</button></div>`;
-  }
-  return html;
-}
-
-const GEAR = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="6.6"/><path d="M12 5.4V2.6M12 21.4v-2.8M5.4 12H2.6M21.4 12h-2.8M7.3 7.3l-2-2M18.7 18.7l-2-2M7.3 16.7l-2 2M18.7 5.3l-2 2"/></svg>';
-const topBar = (title, extra = '') => `<div class="topbar"><h1>${title}</h1>${extra}<button type="button" class="round" data-act="tab" data-id="settings" aria-label="Settings">${GEAR}</button></div>`;
+  return data.cards.length > 0 && (!last || Date.now() - Date.parse(last) > 30 * 86400000);
+};
+const installNote = () => (isIPhone && !standalone ? `<p class="notice"><b>Add this to your Home Screen first.</b> In Safari, tap Share, then Add to Home Screen, and use the new icon.
+  Data typed here in Safari may not carry over.</p>` : '');
 
 function plastic(c) {
   const b = billOf(c);
-  const bal = trackedBalance(c);
-  return `<button type="button" class="plastic ${c.color}" data-act="front" data-id="${c.id}">
+  return `<button type="button" class="plastic ${c.color}" data-act="card" data-id="${c.id}">
     <span class="row"><b>${esc(c.name)}</b><span class="pill ${b?.state || ''}">${statusText(b)}</span></span>
-    <span class="chip"></span>
-    <span class="row foot"><span>${digits(c)}</span>${bal === null ? '' : `<span class="owed"><small>Balance</small>${money(bal)}</span>`}</span></button>`;
+    <span class="chip"></span><span>${digits(c)}&nbsp;</span></button>`;
 }
 
 function manageView() {
   if (!data.cards.length) {
-    return `<section class="body">${topBar('Manage')}${banners()}<div class="empty"><h2>Start with your first card</h2>
-      <p>Add its name, billing day and due day. Never enter the full card number.</p>
-      <p class="actions"><button type="button" class="btn primary" data-act="new-card">Add a card</button>
-      <button type="button" class="btn" data-act="import">Restore a backup</button></p></div></section>`;
+    return `<section class="body empty"><h1>No cards yet</h1>${installNote()}<p>Tap Add to put in your first card. You need its name, billing day and due day.</p>
+      <p><button type="button" class="link" data-act="import">Restore a backup</button></p></section>`;
   }
   const cards = sortedCards();
-  return `<section class="body">${topBar('Manage', '<button type="button" class="round" data-act="new-card" aria-label="Add a card">+</button>')}${banners()}
-    <div class="split"><div class="wallet" id="wallet" role="group" aria-label="Your cards. Swipe up or down."><div class="track">
+  return `<h1 class="sr">Manage</h1><section class="manage"><div class="wallet" id="wallet"><div class="track">
       <div class="stage">${cards.map(plastic).join('')}</div>${cards.map(() => '<i class="stop"></i>').join('')}</div></div>
-    <div id="panel"></div></div></section>`;
+    <div id="panel"></div></section>`;
 }
 
 function panelHtml(c) {
-  const cards = sortedCards();
   const b = billOf(c);
-  const place = cards.length > 1 ? `<span class="quiet">${cards.indexOf(c) + 1} of ${cards.length}</span>` : '';
-  const head = `<div class="row head"><h2>${esc(c.name)}</h2>${place}</div>`;
-  const edit = '<button type="button" class="btn" data-act="edit-card">Edit card</button>';
-  if (!b) return `${head}<p>Add this card's billing day and due day to see its bills.</p><p class="actions">${edit}</p>`;
+  const links = `<p class="links">${b ? '<button type="button" class="link" data-act="calendar">Remind me</button>' : ''}<button type="button" class="link" data-act="edit-card">Edit card</button></p>`;
+  const back = `<button type="button" class="sr" data-act="shut">Back to all cards</button>${data.meta.knowsPull ? '' : '<p class="quiet hint">Pull the card down or double tap it to go back</p>'}`;
+  if (!b) return `<p>Add this card's billing day and due day to see its bills.</p>${links}${back}`;
   const rows = [['Due date', `${shortDate(b.due)}<small class="${b.state === 'late' ? 'late' : ''}">${b.state === 'paid' ? `Paid ${shortDate(b.paidOn)}` : dueWhen(b)}</small>`],
     ['Billing dates', `${shortDate(b.from)} to ${shortDate(b.to)}${b.state === 'open' ? '<small>Still running</small>' : ''}`]];
-  if (b.left !== null && b.state !== 'paid') rows.push([b.state === 'open' ? 'Balance so far' : b.state === 'partial' ? 'Still to pay' : 'Amount due', money(b.left)]);
+  if (b.left !== null && ['due', 'late', 'partial'].includes(b.state)) rows.push([b.state === 'partial' ? 'Still to pay' : 'Amount due', money(b.left)]);
+  if (L.tracksBalance(c)) rows.push(['Balance', money(trackedBalance(c))]);
   if (c.limit && L.tracksBalance(c)) rows.push(['Available credit', money(c.limit - trackedBalance(c))]);
   const main = { late: 1, due: 1, partial: 1 }[b.state] ? '<button type="button" class="btn primary wide" data-act="mark-paid">Mark as paid</button>'
     : b.state === 'paid' ? `<p class="paid"><b>✓ This bill is paid</b>${b.mark ? '<button type="button" class="link" data-act="unmark">Undo</button>' : ''}</p>`
-      : `<p class="quiet">${b.state === 'open' ? `This bill is not out yet. It closes ${shortDate(b.to)}.` : 'Nothing to pay on this bill.'}</p>`;
+      : `<p class="quiet center">${b.state === 'open' ? `This bill is not out yet. It closes ${shortDate(b.to)}.` : 'Nothing to pay on this bill.'}</p>`;
   const past = [...(c.paid || [])].filter((m) => m.due.slice(0, 7) !== b.due.slice(0, 7)).sort((x, y) => y.due.localeCompare(x.due)).slice(0, 6);
-  return `${head}${main}<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
-    <p class="actions"><button type="button" class="btn" data-act="calendar">Remind me</button>${edit}</p>
+  return `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${main}${links}${back}
     ${past.length ? `<h3>Paid before</h3><dl>${past.map((m) => `<dt>Due ${shortDate(m.due)}</dt><dd class="light">Paid ${shortDate(m.on)}</dd>`).join('')}</dl>` : ''}`;
 }
 
@@ -116,27 +99,15 @@ function panelHtml(c) {
 // The wallet is a normal scrolling area, so swipes keep the phone's own momentum.
 // Scroll position decides how far each card is lifted, tilted or pushed back.
 const STEP = 120; // how far to swipe per card
-const PEEK = 24; // how much of each card behind stays visible
+const ABOVE = 38; // how much of each card behind stays visible
+const BELOW = 58; // the same for cards still to come
+const OPEN_TOP = 12;
 const flat = matchMedia('(prefers-reduced-motion: reduce)');
 let frame = 0;
 
-function pose(el, d, h, top) {
-  let y; let scale; let tilt; let shade = 0;
-  if (d <= 0) { // already swiped past: slides back behind the front card
-    const back = Math.min(-d, 3);
-    y = top - back * PEEK;
-    scale = 1 - back * 0.07;
-    tilt = Math.min(back, 1) * 6;
-    shade = Math.min(back, 2) * 0.22;
-    el.style.opacity = Math.max(0, Math.min(1, 3 + d));
-  } else { // still to come: lies tilted below, rising as you swipe up
-    const near = Math.min(d, 1);
-    y = top + near * (h + 16) + Math.max(0, d - 1) * 40;
-    scale = 1 - near * 0.05;
-    tilt = near * -42;
-    el.style.opacity = Math.max(0, Math.min(1, 3 - d));
-  }
+function setPose(el, y, tilt, scale, opacity, shade = 0) {
   el.style.transform = `perspective(900px) translate3d(0,${y}px,0) rotateX(${flat.matches ? 0 : tilt}deg) scale(${scale})`;
+  el.style.opacity = Math.max(0, Math.min(1, opacity));
   el.style.setProperty('--shade', shade);
 }
 
@@ -145,34 +116,155 @@ function layoutWallet() {
   const w = $('#wallet');
   if (!w) return;
   const els = [...w.querySelectorAll('.plastic')];
-  const at = Math.max(0, Math.min(els.length - 1, w.scrollTop / STEP));
   const h = els[0].offsetHeight;
-  const top = 8 + Math.min(at, 2) * PEEK;
-  els.forEach((el, i) => pose(el, i - at, h, top));
-  const id = els[Math.round(at)].dataset.id;
-  if (id !== ui.active) { ui.active = id; $('#panel').innerHTML = panelHtml(cardOf(id)); }
+  if (ui.open) {
+    const index = els.findIndex((el) => el.dataset.id === ui.active);
+    els.forEach((el, i) => {
+      if (i === index) setPose(el, OPEN_TOP, 0, 1, 1);
+      else if (i < index) setPose(el, -h - 40, 20, 0.9, 0);
+      else setPose(el, w.clientHeight + 40, -42, 0.95, 0);
+    });
+    return;
+  }
+  const at = Math.max(0, Math.min(els.length - 1, w.scrollTop / STEP));
+  // Centers the whole visible stack in the space above the bottom bar.
+  const above = Math.min(at, 3) * ABOVE;
+  const below = Math.min(els.length - 1 - at, 3) * BELOW;
+  const top = Math.max(OPEN_TOP + above, (w.clientHeight - $('#tabs').offsetHeight - h + above - below) / 2);
+  els.forEach((el, i) => {
+    const d = i - at;
+    if (d <= 0) { // already swiped past: slides back behind the front card
+      const back = Math.min(-d, 4);
+      setPose(el, top - back * ABOVE, Math.min(back, 1) * 6, 1 - back * 0.06, 4 + d, Math.min(back, 3) * 0.18);
+    } else { // still to come: lies tilted below, rising as you swipe up
+      const near = Math.min(d, 1);
+      setPose(el, top + near * (h + 14) + Math.max(0, d - 1) * BELOW, near * -26, 1 - near * 0.05, 4 - d);
+    }
+  });
+  ui.active = els[Math.round(at)].dataset.id;
+}
+
+function showOpen() {
+  document.body.classList.toggle('focus', ui.open);
+  const w = $('#wallet');
+  if (!w) return;
+  w.classList.toggle('opened', ui.open);
+  for (const el of w.querySelectorAll('.plastic')) {
+    const mine = ui.open && el.dataset.id === ui.active;
+    el.classList.toggle('front', mine);
+    el.inert = ui.open && !mine;
+  }
+  const panel = $('#panel');
+  panel.inert = !ui.open;
+  if (ui.open) {
+    panel.innerHTML = panelHtml(cardOf(ui.active));
+    panel.style.top = `${OPEN_TOP + $('.plastic', w).offsetHeight + 18}px`;
+  }
 }
 
 function setupWallet() {
   const w = $('#wallet');
+  showOpen();
   if (!w) return;
   const els = [...w.querySelectorAll('.plastic')];
-  const tall = 8 + Math.min(els.length - 1, 2) * PEEK + els[0].offsetHeight + (els.length > 1 ? 62 : 26);
-  w.style.height = $('.stage', w).style.height = `${tall}px`;
-  $('.track', w).style.height = `${tall + (els.length - 1) * STEP}px`;
+  $('.track', w).style.height = `${w.clientHeight + (els.length - 1) * STEP}px`;
+  $('.stage', w).style.height = `${w.clientHeight}px`;
   w.querySelectorAll('.stop').forEach((el, i) => { el.style.top = `${i * STEP}px`; });
   const index = Math.max(0, els.findIndex((el) => el.dataset.id === ui.active));
   ui.active = els[index].dataset.id;
-  $('#panel').innerHTML = panelHtml(cardOf(ui.active));
   w.scrollTop = index * STEP;
   layoutWallet();
   w.onscroll = () => { frame ||= requestAnimationFrame(layoutWallet); };
 }
-function bringToFront(id) {
+
+// Plays the move between the stack and a single card.
+let settle;
+let changedAt = 0;
+function glide() {
   const w = $('#wallet');
-  const i = [...w.querySelectorAll('.plastic')].findIndex((el) => el.dataset.id === id);
-  w.scrollTo({ top: i * STEP, behavior: flat.matches ? 'auto' : 'smooth' });
+  w.classList.add('glide');
+  clearTimeout(settle);
+  settle = setTimeout(() => w.classList.remove('glide'), 560);
+  layoutWallet();
 }
+
+function openCard(id) {
+  const w = $('#wallet');
+  const index = [...w.querySelectorAll('.plastic')].findIndex((el) => el.dataset.id === id);
+  ui.active = id;
+  ui.open = true;
+  changedAt = Date.now();
+  showOpen();
+  $('#panel').scrollTop = 0;
+  w.scrollTop = index * STEP; // so closing returns to this card
+  glide();
+}
+
+function freePanel() {
+  $('#panel').style.transition = '';
+  $('#panel').style.transform = '';
+  $('#panel').style.opacity = '';
+}
+
+function shutCard() {
+  if (!ui.open) return;
+  ui.open = false;
+  changedAt = Date.now();
+  freePanel();
+  showOpen();
+  glide();
+  if (!data.meta.knowsPull) {
+    data.meta.knowsPull = true;
+    write({ put: { meta: [{ id: 'knowsPull', value: true }] } }).catch(console.error);
+  }
+}
+
+let lastTap = 0;
+let pulled = false;
+function tapCard(id) {
+  if (pulled) { pulled = false; return; } // the end of a pull is not a tap
+  const now = Date.now();
+  if (now - changedAt < 350) return; // ignore taps while the card is moving
+  if (!ui.open) { lastTap = 0; openCard(id); return; }
+  if (now - lastTap < 400) { lastTap = 0; shutCard(); } else lastTap = now;
+}
+
+// Pull the open card down to go back. It follows the finger and springs back if let go early.
+let pull = null;
+view.addEventListener('pointerdown', (ev) => {
+  pulled = false;
+  const el = ev.target.closest('.plastic.front');
+  if (!el || !ev.isPrimary || ev.button) return;
+  pull = { el, y: ev.clientY, dy: 0, at: ev.timeStamp };
+  el.setPointerCapture(ev.pointerId);
+});
+view.addEventListener('pointermove', (ev) => {
+  if (!pull || !ev.isPrimary) return;
+  const dy = ev.clientY - pull.y;
+  if (!pulled && Math.abs(dy) < 8) return;
+  pulled = true;
+  pull.dy = dy;
+  const move = dy > 0 ? dy : dy * 0.15;
+  setPose(pull.el, OPEN_TOP + move, Math.max(-14, -move * 0.06), 1 - Math.min(0.08, Math.max(0, move) / 2500), 1);
+  // The details move with the card and fade, so the two never overlap.
+  const panel = $('#panel');
+  panel.style.transition = 'none';
+  panel.style.transform = `translateY(${move}px)`;
+  panel.style.opacity = Math.max(0, 1 - Math.max(0, dy) / 160);
+});
+function endPull(ev) {
+  if (!pull || !ev.isPrimary) return;
+  const { dy, at } = pull;
+  pull = null;
+  if (!pulled) return;
+  setTimeout(() => { pulled = false; }, 50); // outlives only the click that ends this pull
+  const fast = dy > 30 && dy / Math.max(1, ev.timeStamp - at) > 0.25;
+  if (ev.type === 'pointerup' && (dy > 90 || fast)) shutCard();
+  else { freePanel(); glide(); }
+}
+view.addEventListener('pointerup', endPull);
+view.addEventListener('pointercancel', endPull);
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !sheet.open) shutCard(); });
 
 function entryRow(e) {
   const minus = L.TYPES[e.type].sign < 0;
@@ -202,34 +294,35 @@ const matching = () => {
 };
 
 function recordView() {
-  return `<section class="body narrow">${topBar('Record')}
-    <div class="choices"><button type="button" class="btn primary" data-act="new-entry" data-type="payment">Add payment<small>Money you paid the bank</small></button>
-    <button type="button" class="btn" data-act="new-entry" data-type="purchase">Add purchase<small>Something you bought</small></button></div>
-    ${data.entries.length > 5 ? `<input id="search" type="search" placeholder="Search" aria-label="Search" value="${esc(ui.search)}">` : ''}
+  if (!data.entries.length) return '<section class="body empty"><h1>Nothing recorded yet</h1><p>Tap Add to record a payment or a purchase.</p></section>';
+  return `<h1 class="sr">Record</h1><section class="body">
+    ${data.entries.length > 10 ? `<input id="search" type="search" placeholder="Search" aria-label="Search" value="${esc(ui.search)}">` : ''}
     <div id="results">${entryList(matching())}</div></section>`;
 }
 
 function settingsView() {
   const last = data.meta.lastBackup;
-  return `<section class="body narrow"><p><button type="button" class="link" data-act="tab" data-id="manage">‹ Manage</button></p><h1>Settings</h1>
-    <h2>Backup</h2><p>${last ? `Last backup: ${shortDate(L.toIso(new Date(last)))}.` : 'No backup yet.'} The file is not encrypted, so keep it somewhere private.</p>
+  return `<h1 class="sr">Settings</h1><section class="body">${installNote()}
+    <h2>Backup</h2>${backupDue() ? `<p class="notice"><b>${last ? 'Your last backup is over 30 days old.' : 'You have no backup yet.'}</b> It is the only way to get your records back if you lose the phone or the app.</p>` : ''}
+    <p>${last ? `Last backup: ${shortDate(L.toIso(new Date(last)))}. ` : ''}The file is not encrypted, so keep it somewhere private.</p>
     <p class="actions"><button type="button" class="btn primary" data-act="export">Back up now</button><button type="button" class="btn" data-act="import">Restore a backup</button></p>
     <h2>Storage</h2><p>${persisted ? 'Protected storage is on. The system should not clear your data to free up space.' : 'Protected storage has not been granted, so the system could clear your data if space runs low. Back up regularly.'}</p>
     <p>Removing the app from your Home Screen can delete everything in it. Back up first.</p></section>`;
 }
 
 function render() {
-  if (!cardOf(ui.active)) ui.active = null;
-  if (data.entries.length <= 5) ui.search = '';
+  if (!cardOf(ui.active)) { ui.active = null; ui.open = false; }
+  if (data.entries.length <= 10) ui.search = '';
   view.innerHTML = { manage: manageView, record: recordView, settings: settingsView }[ui.tab]();
   for (const b of document.querySelectorAll('#tabs [data-act=tab]')) {
     if (b.dataset.id === ui.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
+  $('#tabs [data-id=settings]').classList.toggle('dot', backupDue());
   setupWallet();
 }
 
 function go(change) {
-  Object.assign(ui, { limit: 100 }, change);
+  Object.assign(ui, { limit: 100, open: false }, change);
   render();
   scrollTo(0, 0);
 }
@@ -305,6 +398,7 @@ function cardSheet(card) {
     if (text('opening') && opening === null) return 'Enter the balance as an amount, such as 250.00.';
     const saved = { apr: null, created: today(), paid: [], ...card, id: card?.id || newId(), name, last4, opening, limit, statementDay, dueDay, color: f.get('color') };
     ui.active = saved.id;
+    if (!card) ui.tab = 'manage';
     return save({ put: { cards: [saved] } }, card ? 'Card updated' : 'Card added');
   }, { remove: card ? 'delete-card' : '' });
   sheet.dataset.id = card?.id || '';
@@ -320,6 +414,14 @@ function relink(entryId, entry) {
       return entry && entry.cardId === c.id && entry.type === 'payment' ? [{ ...m, on: entry.date }] : [];
     }),
   }));
+}
+
+function addSheet() {
+  sheet.innerHTML = `<h2 id="sheet-title">Add</h2><div class="menu"><button type="button" class="btn" data-act="new-card">Card</button>
+    ${data.cards.length ? `<button type="button" class="btn" data-act="new-entry" data-type="payment">Payment<small>Money you paid the bank</small></button>
+    <button type="button" class="btn" data-act="new-entry" data-type="purchase">Purchase<small>Something you bought</small></button>` : ''}
+    <button type="button" class="link" data-act="close">Cancel</button></div>`;
+  sheet.showModal();
 }
 
 function paidSheet() {
@@ -340,7 +442,7 @@ function paidSheet() {
 }
 
 function entrySheet(entry, type = 'payment') {
-  if (!data.cards.length) { toast('Add a card in Manage first.'); return; }
+  if (!data.cards.length) { toast('Add a card first.'); return; }
   const e = entry || { type, cardId: ui.active || data.meta.lastCard, amount: null, date: today(), note: '' };
   // Refunds and interest from the first version stay editable.
   const types = ['payment', 'purchase', 'refund', 'fee', ...(e.type === 'interest' ? ['interest'] : [])];
@@ -417,7 +519,9 @@ function calendarSheet() {
 // ---------- events ----------
 const actions = {
   tab: (id) => go({ tab: id }),
-  front: bringToFront,
+  card: tapCard,
+  shut: shutCard,
+  add: addSheet,
   more: () => { ui.limit += 100; render(); },
   'mark-paid': paidSheet,
   unmark: () => {
