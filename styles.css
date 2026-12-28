@@ -19,6 +19,7 @@ body {
   padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
   -webkit-text-size-adjust: 100%;
 }
+body:has(.manage) { padding-bottom: 0; } /* the cards fill the screen, so there is nothing to scroll */
 main { outline: none; }
 h1 { font-size: 32px; line-height: 1.1; margin: 0 0 16px; }
 h2 { font-size: 20px; line-height: 1.2; margin: 28px 0 8px; }

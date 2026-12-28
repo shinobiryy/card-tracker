@@ -335,17 +335,32 @@ function showOpen() {
   panel.style.top = `${OPEN_TOP + stack.h + 14}px`;
 }
 
+// The space the deck is centered in. Read from the layout and not from where things
+// are on screen, because the keyboard can push the whole page while a card is saved.
+const spaceOf = (w) => {
+  const inset = parseFloat(getComputedStyle(w.parentElement).top) || 0; // the clock area
+  return { width: w.clientWidth, height: w.clientHeight, inset };
+};
+// Centers the deck again whenever its space has changed, whatever the reason.
+function recenter() {
+  const w = $('#wallet');
+  if (w && stack && JSON.stringify(spaceOf(w)) !== JSON.stringify(stack.space)) setupWallet();
+}
+const watcher = new ResizeObserver(recenter);
+
 function setupWallet() {
   const w = $('#wallet');
   halt();
   drag = null;
   stack = null;
+  watcher.disconnect();
   if (w) {
+    const space = spaceOf(w);
     const items = [...w.querySelectorAll('.plastic')].map((el) => ({ el, id: el.dataset.id, shade: $('.shade', el) }));
-    stack = { items, h: items[0].el.offsetHeight, height: w.clientHeight, front: null };
+    stack = { items, h: items[0].el.offsetHeight, height: space.height, space, front: null };
     const { h } = stack;
-    // Measured from the top of the screen, so the clock area does not push the stack down.
-    const room = w.clientHeight - w.getBoundingClientRect().top;
+    // Centered on the whole screen, so the clock area does not push the stack down.
+    const room = space.height - space.inset;
     stack.topAt = curve(0, [...items, null].map((_, i) => centered(Math.min(i, items.length - 1), items.length, h, room)));
     stack.dropAt = curve(-4, [...BEHIND.map((y) => -y).reverse(), ...[0, 1, 2, 3].map((n) => h + 14 + n * AHEAD)]);
     place(Math.max(0, items.findIndex(({ id }) => id === ui.active)));
@@ -353,6 +368,7 @@ function setupWallet() {
     const tools = $('#tools');
     tools.style.top = `${OPEN_TOP}px`;
     tools.style.height = `${stack.h}px`;
+    watcher.observe(w);
   }
   showOpen();
   pose();
@@ -1034,8 +1050,13 @@ document.addEventListener('visibilitychange', async () => {
   try { data = await loadAll(); render(); updateAlerts(); } catch (err) { console.error(err); }
 });
 
-let resizing;
-addEventListener('resize', () => { clearTimeout(resizing); resizing = setTimeout(setupWallet, 100); });
+addEventListener('resize', recenter);
+// The keyboard can leave the page pushed up after it closes. The cards never scroll the page.
+function settlePage() {
+  if (ui.tab === 'manage' && !sheet.open) { scrollTo(0, 0); recenter(); }
+}
+sheet.addEventListener('close', settlePage);
+visualViewport?.addEventListener('resize', settlePage);
 
 async function start() {
   try {
